@@ -1,0 +1,64 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { dying, figure, initial, legal, outcome, play } from './game.ts'
+import { ability } from './cards.ts'
+import { tableFor, blank, guideFor, replay } from './session.ts'
+
+test('the first split leaves a forced whole bequest when Briar ages', () => {
+  const t = tableFor(blank())
+  const moves = guideFor(blank())
+  const states = replay(t, moves.slice(0, 7))
+  assert.equal(states[4]!.renown, 6)
+  assert.ok(!legal(t, states[4]!).some((m) => m[0] === 'whole' && m[1] === 4))
+  assert.equal(states[5]!.renown, 11)
+  assert.equal(dying(states[6]!)!.id, 1)
+  assert.ok(legal(t, states[6]!).every((m) => m[1] === 1))
+  assert.equal(states[7]!.renown, 17)
+  assert.equal(states[7]!.turn, 4)
+})
+test('Gift follows Alder’s Red to Elm and then to Briar, with independent use counters', () => {
+  const t = tableFor({ kind: 'single', index: 0, enabled: ['Gift', 'Reclaim', 'Balance'] })
+  const s = replay(t, [...guideFor(blank()).slice(0, 4), ['gift', 4, 1, 0], ['whole', 4, 3]]).at(-1)!
+  assert.equal(s.renown, 11)
+  assert.equal(s.unclaimed.length, 0)
+  const briar = figure(s, 1)
+  assert.ok(briar.traits.includes(0))
+  assert.equal(ability(t, 0), 'Gift')
+  assert.equal(briar.uses, 1)
+  assert.equal(briar.acted, false)
+  assert.ok(legal(t, s).some((m) => m[0] === 'gift' && m[1] === 1))
+})
+test('simultaneous deaths resolve oldest first and neither spouse may inherit', () => {
+  const t = tableFor(blank())
+  const s = initial(t)
+  s.house[0]!.uses = s.house[1]!.uses = 1
+  const next = play(t, s, ['marry', 0, 1, 0, 2])
+  assert.equal(dying(next)!.id, 0)
+  for (const m of legal(t, next)) {
+    assert.equal(m[1], 0)
+    if (m[0] === 'whole') assert.notEqual(m[2], 1)
+  }
+  const last = play(t, next, legal(t, next)[0]!)
+  assert.equal(dying(last)!.id, 1)
+  assert.equal(last.bequeathed, false)
+})
+test('a final use spent looking ahead completes the cradle choice before succession', () => {
+  const t = tableFor(blank()),
+    s = initial(t)
+  s.house[0]!.uses = 1
+  const next = play(t, s, ['look', 0])
+  assert.deepEqual(legal(t, next), [
+    ['choose', 0],
+    ['choose', 1],
+  ])
+  const after = play(t, next, ['choose', 1])
+  assert.equal(after.cradle[0], 5)
+  assert.equal(dying(after)!.id, 0)
+})
+test('the tenth unclaimed trait defeats a simultaneous win', () => {
+  const t = tableFor(blank()),
+    s = initial(t)
+  s.unclaimed = Array.from({ length: 10 }, (_, i) => i)
+  s.renown = t.target
+  assert.equal(outcome(t, s), 'lost')
+})
