@@ -42,7 +42,7 @@ export function plan(t: Table, policy: number | null) {
 // Compare intact and divided successions, including the best next estate
 // the household can actually carry. Never seat a hidden figure in a trial.
 export function choose(t: Table, s: State, r: () => number) {
-  if (t.edition === 3) return succession(t, s, r)
+  if (t.edition === 3 || t.edition === 4) return succession(t, s, r)
   const moves = legal(t, s)
   if (moves.length === 1) return moves[0]!
   if (s.preview) return moves[Math.floor(r() * moves.length)]!
@@ -167,6 +167,11 @@ function succession(t: Table, s: State, r: () => number) {
         case 'end':
           v = s.house.length < 3 && s.cradle.length ? 8 : 1
           break
+        case 'endow':
+          if (t.edition !== 4) continue
+          // Endow opens an extra place for a slip at the next transfer.
+          v = (position(play(t, s, m)) - start) * 1.7 - 1.2
+          break
         case 'gift':
         case 'claim':
         case 'exchange':
@@ -184,7 +189,6 @@ function succession(t: Table, s: State, r: () => number) {
           v = budget <= 2 ? -20 : position(play(t, s, m)) - start - 2.1
           break
         case 'marry':
-        case 'endow':
         case 'look':
         case 'unclaimed':
         case 'choose':

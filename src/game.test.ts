@@ -217,3 +217,62 @@ test('all bonuses together are capped, even with several reward inscriptions', (
   figure(s, 1).uses = 1
   assert.equal(play(t, s, ['whole', 0, 1]).renown, 3)
 })
+
+test('the inheritance limit follows current uses, but receiving spends none of them', () => {
+  const t = { ...liveTable(), edition: 4 as const }
+  const s = initial(t)
+  figure(s, 1).uses = 1
+  const canPass = (state: typeof s) => legal(t, state).some((m) => m.join() === 'whole,0,1')
+  assert.equal(canPass(s), false)
+  assert.match(scene(t, s, legal(t, s), 'person:0').body, /Can take 1 of 2/)
+  assert.ok(legal({ ...t, edition: 3 }, s).some((m) => m.join() === 'whole,0,1'))
+  t.deck[2]!.extra = ['Endow']
+  assert.ok(legal(t, s).some((m) => m.join() === 'endow,2,1'))
+  const raised = play(t, s, ['endow', 2, 1])
+  assert.ok(canPass(raised))
+  const passed = play(t, raised, ['whole', 0, 1])
+  assert.equal(figure(passed, 1).uses, 2)
+  assert.equal(figure(s, 1).uses, 1)
+  t.deck[0]!.power = 'Keepsake'
+  assert.equal(canPass(s), false)
+  t.deck[1]!.power = 'Keepsake'
+  assert.ok(canPass(s))
+  t.deck[1]!.power = null
+  t.deck[0]!.power = 'Vigil'
+  assert.ok(canPass(s))
+  assert.equal(play(t, s, ['whole', 0, 1]).renown, 3)
+})
+
+test('a split can send the inheritance right and the household action to different heirs', () => {
+  const t = { ...liveTable(), edition: 4 as const }
+  t.deck[0]!.power = 'Portion'
+  t.deck[0]!.extra = ['Endow']
+  const s = initial(t)
+  const split = legal(t, s).find((m) => m.join() === 'split,0,1,2,-1,1')!
+  assert.ok(split)
+  const next = play(t, s, split)
+  assert.ok(legal(t, next).some((m) => m.join() === 'endow,2,3'))
+  assert.ok(!legal(t, next).some((m) => m[0] === 'endow' && m[1] === 1))
+  const later = legal(t, play(t, next, ['end']))
+  assert.ok(later.some((m) => m[0] === 'split' && m[1] === 1 && m[4] === -1))
+  assert.ok(!later.some((m) => m[0] === 'split' && m[1] === 2 && m[4] === -1))
+})
+
+test('each share must fit its own heir unless a right on the estate permits it', () => {
+  const t = { ...liveTable(), edition: 4 as const }
+  t.deck[2]!.extra = ['Gift']
+  const s = replay(t, [['gift', 2, 1, 4], ['whole', 0, 1], ['end']]).at(-1)!
+  assert.equal(figure(s, 1).traits.length, 5)
+  figure(s, 2).uses = 1
+  figure(s, 3).uses = 1
+  const shares = () =>
+    legal(t, s)
+      .filter((m) => m[0] === 'split' && m[1] === 1 && m[2] === 2 && m[3] === 3)
+      .map((m) => distribution(s, m).map((r) => r.traits.length))
+  assert.deepEqual(shares(), [])
+  t.deck[1]!.power = 'Balance'
+  assert.ok(shares().length)
+  for (const share of shares()) assert.deepEqual(share, [2, 2, 1])
+  t.deck[1]!.power = 'Portion'
+  assert.ok(shares().some(([a, b]) => a !== b))
+})

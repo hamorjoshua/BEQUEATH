@@ -70,15 +70,40 @@ export function overlaps(t: Table, donor: Figure, heir: Figure) {
 // inheritance the right must travel with one of these two figures.
 export function permits(t: Table, donor: Figure, heir: Figure) {
   if (!t.revised) return false
-  if (t.edition !== 3 || donor.traits.length <= 2) return true
+  if ((t.edition !== 3 && t.edition !== 4) || donor.traits.length <= 2) return true
   return (
-    donor.traits.some((id) => inherited(t, id).some((c) => c.replacement === 'give')) ||
-    heir.traits.some((id) => inherited(t, id).some((c) => c.replacement === 'take'))
+    donor.traits.some((id) =>
+      inherited(t, id).some(
+        (c) => c.replacement === 'give' || (c.wholeLimit === 'lastUse' && heir.uses === 1)
+      )
+    ) || heir.traits.some((id) => inherited(t, id).some((c) => c.replacement === 'take'))
   )
 }
-export function intact(t: Table, donor: Figure, heir: Figure) {
+// A limit is per incoming share. Receiving an estate does not spend
+// the uses that set its limit. All permissions travel with the slip.
+export function wholeRight(t: Table, donor: Figure, heir: Figure, replacing = false) {
+  for (const id of donor.traits)
+    for (const c of inherited(t, id)) {
+      if (
+        (c.wholeLimit === 'ignore' && c.replacement !== 'take' && (!replacing || c.replacement === 'give')) ||
+        (c.wholeLimit === 'lastUse' && heir.uses === 1)
+      )
+        return id
+    }
+  return heir.traits.find((id) =>
+    inherited(t, id).some((c) => c.replacement === 'take' && c.wholeLimit === 'ignore')
+  )
+}
+export function blocked(t: Table, donor: Figure, heir: Figure) {
   const matches = overlaps(t, donor, heir).length
-  return matches === 0 || (matches === 1 && permits(t, donor, heir))
+  if (matches > 1) return 'duplicates'
+  if (matches === 1 && !permits(t, donor, heir)) return 'match'
+  if (t.edition === 4 && donor.traits.length > heir.uses && wholeRight(t, donor, heir) === undefined)
+    return 'limit'
+  return null
+}
+export function intact(t: Table, donor: Figure, heir: Figure) {
+  return blocked(t, donor, heir) === null
 }
 export function displaced(t: Table, s: State, m: Move) {
   if (!t.revised || m[0] !== 'whole') return undefined
@@ -94,10 +119,15 @@ export function continuity(t: Table, s: State, m: Move) {
       row.traits.every((id) => f.traits.includes(id)) &&
       s.lineage.filter((a) => a.from === row.from).length === 1
   )
-    ? t.edition === 3
+    ? t.edition === 3 || t.edition === 4
       ? 1
       : 3
     : 0
+}
+function countBits(mask: number) {
+  let n = 0
+  for (let k = mask; k; k &= k - 1) n++
+  return n
 }
 function estates(t: Table, s: State, donor: Figure, moves: Move[]) {
   const heirs = s.house.filter((f) => f !== donor && f.uses > 0)
@@ -105,7 +135,10 @@ function estates(t: Table, s: State, donor: Figure, moves: Move[]) {
   for (const h of heirs) if (intact(t, donor, h)) moves.push(['whole', donor.id, h.id])
   // Each bit corresponds to a position in the estate. At most ten traits
   // can coexist. Only branch over traits that either heir could accept.
-  const keepAll = donor.traits.some((id) => inherited(t, id).some((c) => c.preserve))
+  const rights = donor.traits.flatMap((id) => inherited(t, id))
+  const keepAll = rights.some((c) => c.preserve)
+  const unlimited = t.edition !== 4 || rights.some((c) => c.splitLimit === 'ignore')
+  const balanced = rights.some((c) => c.splitLimit === 'equal')
   if (donor.traits.length >= (keepAll ? 2 : 3))
     for (const [index, a] of heirs.entries())
       for (const b of heirs.slice(index + 1)) {
@@ -124,7 +157,16 @@ function estates(t: Table, s: State, donor: Figure, moves: Move[]) {
             flexible = pass & right & left
           for (let bits = flexible; ; bits = (bits - 1) & flexible) {
             const share = required | bits
-            if (share && share !== pass) moves.push(['split', donor.id, a.id, b.id, lost, share])
+            if (share && share !== pass) {
+              const leftCount = countBits(share)
+              const rightCount = donor.traits.length - Number(lost >= 0) - leftCount
+              if (
+                unlimited ||
+                (leftCount <= a.uses && rightCount <= b.uses) ||
+                (balanced && leftCount === rightCount)
+              )
+                moves.push(['split', donor.id, a.id, b.id, lost, share])
+            }
             if (!bits) break
           }
         }
@@ -132,8 +174,7 @@ function estates(t: Table, s: State, donor: Figure, moves: Move[]) {
   if (moves.length === count) moves.push(['unclaimed', donor.id])
 }
 export function inherited(t: Table, id: number) {
-  const c = t.deck[Math.floor(id / 2)]!
-  return id % 2 === c.carrier ? clauses(c) : []
+  return clauses(t, id)
 }
 export function canRelay(t: Table, s: State, f: Figure) {
   return (
@@ -237,7 +278,9 @@ export function gain(t: Table, s: State, m: Move) {
     }
   // A transfer earns at most one bonus per two traits, up to two
   // including any continuation. Physical inheritance carries the score.
-  return t.edition === 3 ? Math.min(points, total + Math.min(2, Math.floor(total / 2))) : points
+  return t.edition === 3 || t.edition === 4
+    ? Math.min(points, total + Math.min(2, Math.floor(total / 2)))
+    : points
 }
 function act(f: Figure) {
   f.uses--

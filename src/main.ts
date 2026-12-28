@@ -118,7 +118,7 @@ function startNew(kind: 'challenge' | 'journey' | 'single') {
       ? { kind, index: practice, enabled }
       : kind === 'challenge'
         ? challenge(draw(1, avoid)[0]!, rank)
-        : { kind, edition: 3, rank, order: draw(3, avoid), picks: [] }
+        : { kind, edition: 4, rank, order: draw(3, avoid), picks: [] }
   change({ mode, moves: [] })
 }
 function askReplace(kind: 'challenge' | 'journey' | 'single') {
@@ -184,7 +184,13 @@ function toolbar() {
 function modeLabel(mode: Mode) {
   if (fresh(mode))
     return (
-      (mode.edition === 1 ? 'First edition · ' : mode.edition === 2 ? 'Second edition · ' : '') +
+      (mode.edition === 1
+        ? 'First edition · '
+        : mode.edition === 2
+          ? 'Second edition · '
+          : mode.edition === 3
+            ? 'Third edition · '
+            : '') +
       (mode.kind === 'journey' ? 'Run ' + (mode.picks.length + 1) + '/3 · ' : '') +
       'Rank ' +
       (rankOf(mode) + 1)
@@ -331,7 +337,7 @@ function setup(keep = false) {
       '</div>' +
       '<p>Every card has text. Each fresh deal draws from 192 verified shuffles. Higher ranks raise the target for the same cards.</p>' +
       btn('New deal · Rank ' + (rank + 1), 'ask', 'challenge', 'primary') +
-      '<h3>Three-deal run</h3><p>Earn an extra ability on a card after each win. It carries forward on that figure. Ranks rise by two each stage up to 8. Losing ends the run.</p>' +
+      '<h3>Three-deal run</h3><p>Choose an extra ability after each of the first two wins. It travels with the figure’s action trait. Ranks rise by two each stage up to 8. Losing ends the run.</p>' +
       btn('New run', 'ask', 'journey', 'primary') +
       (saves ? '<h3>Other saves</h3>' + saves : '') +
       '<h3>Practice</h3>' +
@@ -396,7 +402,9 @@ function reward() {
       opening(next) +
       '</p><p>' +
       (m.kind === 'journey'
-        ? 'Add an ability to the named figure’s marked trait for every remaining deal. Other abilities stay active.'
+        ? m.edition === 4
+          ? 'Give this figure a second action in each remaining deal. The trait shown carries it next deal.'
+          : 'Add an ability to the named figure’s marked trait for every remaining deal. Other abilities stay active.'
         : 'Choose your next inscription.') +
       '</p>' +
       options

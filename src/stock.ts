@@ -32,7 +32,9 @@ export function shuffle<T>(values: T[], r: () => number) {
 }
 // A case in the catalogue fixes a shuffled order and a new set of printed
 // abilities. Version the catalogue if this function or the templates change.
-export function generate(seed: number, version: 1 | 2 | 3 = 3): Table {
+export const household: Power[] = ['Gift', 'Reclaim', 'Foster', 'Endow', 'Dowry', 'Covenant', 'Seniority']
+const succession: Power[] = ['Legacy', 'Keepsake', 'Portion', 'Birthright', 'Vigil', 'Balance']
+export function generate(seed: number, version: 1 | 2 | 3 | 4 = 4): Table {
   const r = random(Math.imul(seed, 7919) + 512267)
   const source = deals[(seed - 1) % deals.length]!
   const hand = shuffle(source.deck, r)
@@ -40,13 +42,19 @@ export function generate(seed: number, version: 1 | 2 | 3 = 3): Table {
     version === 1
       ? shuffle([...edition, ...edition.slice(6)], r)
       : shuffle<Power>([...edition, 'Birthright', 'Seniority', 'Portion'], r)
+  // Shuffle the two strips independently. Each set of six births
+  // contains all six succession rights, in a different order.
+  const rights = version === 4 ? [...shuffle(succession, r), ...shuffle(succession, r)] : pool
+  const actions = version === 4 ? [...shuffle(household, r), ...shuffle(household, r)] : []
   const deck = hand.map((row, id) => ({
     id,
-    legacy: version !== 3,
+    legacy: version < 3,
+    thirdPrint: version === 3,
     color: row[0],
     emblem: row[1],
     value: row[2],
-    power: pool[id % pool.length]!,
+    power: rights[id % rights.length]!,
+    ...(version === 4 ? { extra: [actions[id]!] } : {}),
     carrier: row[4],
   }))
   return { edition: version, live: true, revised: version !== 1, deck, target: Infinity }
