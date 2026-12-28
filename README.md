@@ -39,6 +39,7 @@ Anything merged into `main` is tested, built and published at <https://hamorjosh
 - `src/planner.ts` makes decisions on visible information. `scripts/rank.ts` generates `src/catalogue.ts` offline. The first edition uses `src/previous.ts` and `src/original.ts`. The second and third catalogues live in `src/second.ts` and `src/third.ts`. The current generator fixes all targets in `scripts/calibrate.ts` before looking for a demonstration. Keep previous print runs and catalogue indices stable when extending the card pool so old saves replay correctly.
 - `src/session.ts` deals cards, offers rewards and validates saves. `src/game.ts` lists and applies legal moves.
 - `src/main.ts` handles play, guides, saves and menus. The table and card movement live in `src/view.ts`, `src/pieces.ts`, `src/style.css` and `src/motion.ts`.
+- `src/fonts` holds the digits 0–9 from Gelasio, with even heights and Georgia’s line metrics. They stand ahead of Georgia in `--serif`, whose own digits hang below the line. Gelasio is under the SIL Open Font License in the same folder.
 - The [shared frame](src/frame/README.md) handles installation, updates, safe areas and offline assets. The game keeps its own saves under `bequeath:v1:` on the shared origin.
 
 For an offline check, serve the production build, open it online and play one move. Wait for the worker to activate, go offline and reload. Verify the same position, then start a new deal while offline. On iPhone, check the installed app in portrait and landscape, including after reopening an update.
