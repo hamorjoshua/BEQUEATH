@@ -1,3 +1,4 @@
+import { scene } from './view.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { distribution, dying, figure, initial, legal, outcome, play } from './game.ts'
@@ -92,4 +93,42 @@ test('multiple clauses on the same token follow it to the next generation', () =
   const start = replay(t, guideFor(blank()).slice(0, 3)).at(-1)!
   assert.equal(start.renown, 8)
   assert.ok(legal(t, start).some((m) => m[0] === 'gift' && m[1] === 4))
+})
+
+test('one conflict surrenders the old slip and its ability, two conflicts forbid the intact transfer', () => {
+  const t = { ...tableFor(blank()), live: true, revised: true }
+  t.deck[0]!.power = 'Gift'
+  t.deck[3]!.power = 'Foster'
+  const s = initial(t)
+  const next = play(t, s, ['whole', 0, 3])
+  assert.deepEqual(next.unclaimed, [6])
+  assert.deepEqual(figure(next, 3).traits, [7, 0, 1])
+  assert.deepEqual(
+    next.passage.filter((p) => p.token === 6).map((p) => p.to),
+    [null]
+  )
+  assert.match(scene(t, s, legal(t, s), 'person:0').body, /Give up Red Foster/)
+  assert.ok(legal(t, next).some((m) => m[0] === 'gift' && m[1] === 3))
+  assert.ok(!legal(t, next).some((m) => m[0] === 'foster' && m[1] === 3))
+  t.deck[3]!.emblem = 'Moon'
+  assert.ok(!legal(t, s).some((m) => m[0] === 'whole' && m[1] === 0 && m[2] === 3))
+})
+test('keeping an inherited estate intact earns the continuation once and traces the same slip', () => {
+  const t = { ...tableFor(blank()), live: true, revised: true }
+  const s = replay(t, [['whole', 0, 1], ['end'], ['whole', 1, 2]]).at(-1)!
+  assert.equal(s.renown, 2 + 4 + 3)
+  assert.deepEqual(
+    s.passage.filter((p) => p.token === 0).map((p) => p.to),
+    [1, 2]
+  )
+  const branch = scene(t, s, legal(t, s), 'tree:1:0').sheet!.content
+  assert.match(branch, /Alder[\s\S]*Briar[\s\S]*Coral/)
+  assert.doesNotMatch(branch, /Kestrel/)
+})
+test('the tenth displaced trait loses even when the score reaches the target', () => {
+  const t = { ...tableFor(blank()), live: true, revised: true, target: 2 }
+  const s = initial(t)
+  s.unclaimed = Array.from({ length: 9 }, (_, i) => i + 8)
+  assert.match(scene(t, s, legal(t, s), 'person:0').body, /Lose the house/)
+  assert.equal(outcome(t, play(t, s, ['whole', 0, 3])), 'lost')
 })

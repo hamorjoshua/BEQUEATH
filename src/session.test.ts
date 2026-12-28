@@ -1,3 +1,5 @@
+import { visible } from './previous.ts'
+import { choose } from './planner.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { deals } from './deals.ts'
@@ -26,6 +28,13 @@ function conserve(t: Table, s: State) {
     ids.sort((a, b) => a - b),
     t.deck.map((c) => c.id)
   )
+  if (t.revised)
+    for (const f of s.house)
+      for (const id of f.traits) {
+        const path = s.passage.filter((p) => p.token === id)
+        assert.equal(path.length ? path.at(-1)!.to : Math.floor(id / 2), f.id)
+      }
+  for (const id of s.unclaimed) assert.equal(s.passage.filter((p) => p.token === id).at(-1)!.to, null)
   assert.ok(s.house.length <= 5)
   const tokens = [...s.unclaimed, ...s.house.flatMap((f) => f.traits)]
   assert.deepEqual(
@@ -174,7 +183,7 @@ test('the bag deals without replacement and protects adjacent runs across a refi
 test('reward offers vary, stack without erasing print, and survive save and resume', () => {
   const options = new Set<string>()
   for (let i = 0; i < 4; i++) {
-    const start: Fresh = { kind: 'journey', rank: 4, order: [i, i + 29, i + 71], picks: [] }
+    const start: Fresh = { edition: 2, kind: 'journey', rank: 4, order: [i, i + 29, i + 71], picks: [] }
     options.add(JSON.stringify(offers(start)))
     for (const a of [0, 1, 2])
       for (const b of [0, 1, 2]) {
@@ -200,8 +209,66 @@ test('reward offers vary, stack without erasing print, and survive save and resu
       }
   }
   assert.equal(options.size, 4)
-  const mode = { kind: 'journey', rank: 0, order: [0, 1, 2], picks: [] }
+  const mode = { edition: 2, kind: 'journey', rank: 0, order: [0, 1, 2], picks: [] }
   for (const update of [{ order: [0, 1, 1] }, { picks: [0, 3] }, { rank: 8 }, { order: [0, -1, 2] }]) {
     assert.equal(restore(JSON.stringify({ mode: { ...mode, ...update }, moves: [] })), null)
+  }
+})
+
+test('unversioned ranked deals and runs keep their original cards, targets, offers and guide', () => {
+  for (const mode of [
+    challenge(17, 7, 1),
+    { kind: 'journey', edition: 1, rank: 3, order: [2, 90, 178], picks: [1, 2] } as Fresh,
+  ]) {
+    const t = tableFor(mode)
+    const moves = guideFor(mode)
+    const save = restore(JSON.stringify({ mode: { ...mode, edition: undefined }, moves: moves.slice(0, 6) }))
+    assert.ok(save)
+    assert.deepEqual(save.mode, mode)
+    assert.deepEqual(tableFor(save.mode), t)
+    assert.equal(t.revised, false)
+    assert.equal(outcome(t, replay(t, moves).at(-1)!), 'won')
+    assert.equal(restore(JSON.stringify({ mode: { ...mode, edition: 9 }, moves: [] })), null)
+  }
+  assert.equal(tableFor(challenge(17, 7)).revised, true)
+})
+test('hidden cards cannot affect the first choice or enter the planning table', () => {
+  const t = tableFor(challenge(3, 7))
+  const start = initial(t)
+  const hidden = structuredClone(t)
+  const count = 6
+  for (const card of hidden.deck.slice(count)) {
+    card.power = null
+    card.value = 99
+  }
+
+  const open = visible(t, start)
+  assert.deepEqual(visible(hidden, start), open)
+  assert.equal(open.deck.filter(Boolean).length, count)
+  assert.deepEqual(choose(open, start, random(419)), choose(visible(hidden, start), start, random(419)))
+})
+test('the first edition still reproduces its hardest guide for every saved shuffle', () => {
+  for (let i = 0; i < 192; i++) {
+    const mode = challenge(i, 7, 1),
+      t = tableFor(mode)
+    assert.equal(outcome(t, replay(t, guideFor(mode)).at(-1)!), 'won', 'Previous shuffle ' + i)
+  }
+})
+test('random live decisions conserve pieces and leave their input untouched', () => {
+  const roll = random(204814)
+  for (let id = 0; id < 48; id++) {
+    const t = tableFor(challenge(id, 7))
+    let state = initial(t)
+    let steps = 0
+    while (outcome(t, state) === 'playing') {
+      assert.ok(steps++ < 256)
+      const choices = legal(t, state)
+      assert.ok(choices.length > 0)
+      const old = structuredClone(state)
+      const next = play(t, state, choices[Math.floor(roll() * choices.length)]!)
+      assert.deepEqual(state, old)
+      conserve(t, next)
+      state = next
+    }
   }
 })

@@ -118,7 +118,7 @@ function startNew(kind: 'challenge' | 'journey' | 'single') {
       ? { kind, index: practice, enabled }
       : kind === 'challenge'
         ? challenge(draw(1, avoid)[0]!, rank)
-        : { kind, rank, order: draw(3, avoid), picks: [] }
+        : { kind, edition: 2, rank, order: draw(3, avoid), picks: [] }
   change({ mode, moves: [] })
 }
 function askReplace(kind: 'challenge' | 'journey' | 'single') {
@@ -184,6 +184,7 @@ function toolbar() {
 function modeLabel(mode: Mode) {
   if (fresh(mode))
     return (
+      (mode.edition === 1 ? 'First edition · ' : '') +
       (mode.kind === 'journey' ? 'Run ' + (mode.picks.length + 1) + '/3 · ' : '') +
       'Rank ' +
       (rankOf(mode) + 1)
@@ -286,7 +287,8 @@ function drawBoard(reason: 'new' | 'play' | 'select' | 'guide') {
   // Selection and ordinary moves preserve the scroll container. Return to the
   // top only when a deal starts, the guide opens or an end result appears.
   main.scrollTop = reason === 'new' || (reason === 'play' && ended) ? 0 : scroll
-  if (view.sheet && !demo) show(view.sheet.title, view.sheet.content, dialog.open)
+  if (view.sheet && !demo)
+    show(view.sheet.title, view.sheet.content, dialog.open && !selection.startsWith('tree:'))
   if (!demo && reason === 'play') {
     const update = app.querySelector<HTMLElement>('.live')
     if (update) update.textContent = last + ' · ' + points + ' of ' + t.target
@@ -383,7 +385,9 @@ function reward() {
     return
   const options = m.kind === 'run' ? optionsAfter(m.choices) : offers(m).map((p) => [p])
   const next = tableFor(
-    m.kind === 'run' ? blank(indexOf(m) + 1) : challenge(m.order[indexOf(m) + 1]!, Math.min(7, rankOf(m) + 2))
+    m.kind === 'run'
+      ? blank(indexOf(m) + 1)
+      : challenge(m.order[indexOf(m) + 1]!, Math.min(7, rankOf(m) + 2), m.edition)
   )
   show(
     'Choose a reward',
@@ -417,7 +421,7 @@ function guide() {
   if (fresh(m) && outcome(table, current()) === 'playing') {
     let example = (m.order[indexOf(m)]! + 1) % catalogue.length
     while (activeIds.includes(example)) example = (example + 1) % catalogue.length
-    mode = challenge(example, rankOf(m))
+    mode = challenge(example, rankOf(m), m.edition)
   }
   demo = { mode, moves: guideFor(mode), step: 0, scroll: main.scrollTop }
   selection = ''
@@ -554,7 +558,10 @@ document.addEventListener('click', (event) => {
   if (control && !control.disabled && !control.closest('[inert]')) select(control)
 })
 dialog.addEventListener('close', () => {
-  if ((selection.startsWith('act:') || selection.startsWith('divide:')) && !dialog.open) {
+  if (
+    (selection.startsWith('tree:') || selection.startsWith('act:') || selection.startsWith('divide:')) &&
+    !dialog.open
+  ) {
     selection = ''
     drawBoard('select')
   }
