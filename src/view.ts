@@ -1,4 +1,6 @@
 import {
+  blocked,
+  wholeRight,
   canRelay,
   overlaps,
   continuity,
@@ -11,7 +13,7 @@ import {
   type State,
   type Move,
 } from './game.ts'
-import { names, trait, inscription, type Table } from './cards.ts'
+import { names, printed, trait, inscription, clauses, type Table } from './cards.ts'
 import { choose, commit, label, two, stamp, zone, hint, tag, row, type Scene } from './pieces.ts'
 export const title = 'Bequeath'
 export const units = 'Renown'
@@ -107,24 +109,40 @@ export function explain(t: Table, s: State, m: Move): string {
   }
 }
 export function rewardLabel(t: Table, id: number) {
-  return names[id] + ' · ' + trait(t, 2 * id + t.deck[id]!.carrier)
+  const carrier = t.deck[id]!.carrier
+  return names[id] + ' · ' + trait(t, 2 * id + (t.edition === 4 ? 1 - carrier : carrier))
 }
 export function rules(t: Table) {
   return [
     'Tap a household member to see eligible heirs. Tap a highlighted heir for a whole transfer. Divide shows the estate and both heirs together. Each trait remembers who carried it.',
     ...classic.slice(0, 2),
+    ...(t.edition === 4
+      ? [
+          'An heir’s uses are also the number of traits they can receive in one share. Inheriting costs no uses. Spending a use shrinks that limit. Endow can raise it. Each figure starts with a succession right and a household action on separate slips.',
+          'Pass intact if the estate fits. Legacy on the donor or Keepsake on the heir removes the limit and lets you replace one matching trait. Vigil on the donor does both for an heir with one use left. Birthright removes the size limit. Estates of one or two may always replace one match if they fit. The old copy goes unclaimed. Two matches always block a whole transfer.',
+          'To divide, lose one of at least three traits and share the rest between two heirs without duplicates. Each share must fit. Balance waives both limits for equal shares. Portion waives both limits and lets you lose nothing, even with two traits. An estate without a legal transfer goes unclaimed.',
+        ]
+      : []),
     ...(t.revised
       ? [
-          t.edition === 3
-            ? 'You can replace one match in an estate of one or two traits. For three or more, the donor needs Legacy or the heir needs Keepsake. The heir’s old slip and its inscription go unclaimed. Two matches always block the transfer.'
-            : 'A single heir may have one trait in common. Their old copy, including any inscription, goes unclaimed. The incoming slip replaces it. Two matches block an intact inheritance.',
-          t.edition === 3
+          ...(t.edition === 4
+            ? []
+            : [
+                t.edition === 3
+                  ? 'You can replace one match in an estate of one or two traits. For three or more, the donor needs Legacy or the heir needs Keepsake. The heir’s old slip and its inscription go unclaimed. Two matches always block the transfer.'
+                  : 'A single heir may have one trait in common. Their old copy, including any inscription, goes unclaimed. The incoming slip replaces it. Two matches block an intact inheritance.',
+              ]),
+          t.edition === 3 || t.edition === 4
             ? 'Each trait passed earns 1 renown. Passing on a complete inheritance of two or more traits in a whole estate adds 1. All bonuses together are limited to 1 per two traits passed, up to 2 per estate.'
             : 'Each trait passed earns 1 renown. Passing a whole estate earns 3 more if the donor still holds an entire estate of two or more slips inherited intact. This bonus applies once per transfer.',
-          'To divide three or more traits, lose one and share the rest between two heirs. Give each at least one. No duplicates. If no transfer is legal, the estate goes unclaimed.',
+          ...(t.edition === 4
+            ? []
+            : [
+                'To divide three or more traits, lose one and share the rest between two heirs. Give each at least one. No duplicates. If no transfer is legal, the estate goes unclaimed.',
+              ]),
         ]
       : [classic[2]!]),
-    ...(t.edition === 3
+    ...(t.edition === 3 || t.edition === 4
       ? [
           'Portion can divide even two traits without losing one. Birthright lets its new heir pass again this turn. A trait may belong to a different figure after a trade. Tap the new holder to use its ability.',
         ]
@@ -154,10 +172,6 @@ function cameo(id: number, track = false) {
     '" fill="var(--ivory)"/><path d="M29 20L33 19L31 21ZM17 35L28 39L22 42Z" fill="currentColor"/></g></svg>'
   )
 }
-function printed(t: Table, id: number) {
-  const c = t.deck[Math.floor(id / 2)]!
-  return id % 2 === c.carrier ? [c.power, ...(c.extra ?? [])].filter((p) => p !== null) : []
-}
 function token(t: Table, id: number, track = false) {
   const text = printed(t, id).join(' + ')
   return (
@@ -179,7 +193,12 @@ function member(t: Table, f: Figure, eldest: boolean) {
     '">' +
     row(cameo(f.id, true), '<strong>' + person(f.id) + '</strong>') +
     hint(
-      !f.uses ? 'Must pass now' : (eldest ? 'Eldest · ' : '') + f.uses + ' left' + (f.acted ? ' · Acted' : '')
+      !f.uses
+        ? 'Must pass now'
+        : (eldest ? 'Eldest · ' : '') +
+            f.uses +
+            (t.edition === 4 ? (f.uses === 1 ? ' use' : ' uses') : ' left') +
+            (f.acted ? ' · Acted' : '')
     ) +
     tokens(t, f.traits, true) +
     '</span>'
@@ -274,6 +293,10 @@ function panel(t: Table, s: State, moves: Move[], selection: string) {
   const choice = choices[index]!
   const estate = figure(s, choice[1])
   const parts = distribution(s, choice)
+  const even = parts[0]!.traits.length === parts[1]!.traits.length
+  const exception = estate.traits.find((id) =>
+    clauses(t, id).some((c) => c.splitLimit === 'ignore' || (even && c.splitLimit === 'equal'))
+  )
   const plans = parts
     .slice(0, 2)
     .map((part) => {
@@ -281,9 +304,15 @@ function panel(t: Table, s: State, moves: Move[], selection: string) {
       return (
         '<div class="projected">' +
         row(cameo(heir.id), '<b>' + person(heir.id) + '</b>') +
-        hint(heir.uses + ' uses · Now') +
+        hint(heir.uses + (heir.uses === 1 ? ' use · Now' : ' uses · Now')) +
         tokens(t, heir.traits) +
-        hint('Gains ' + part.traits.length) +
+        hint(
+          t.edition === 4
+            ? part.traits.length > heir.uses && exception !== undefined
+              ? 'Gains ' + part.traits.length + ' via ' + printed(t, exception)[0]
+              : 'Gains ' + part.traits.length + ' of ' + heir.uses + ' allowed'
+            : 'Gains ' + part.traits.length
+        ) +
         tokens(t, part.traits) +
         '</div>'
       )
@@ -336,7 +365,7 @@ function panel(t: Table, s: State, moves: Move[], selection: string) {
           )) +
       '</div>' +
       (choice[4] !== -1 && s.unclaimed.length === 9 ? '<p class="loss">This would lose the house.</p>' : '') +
-      (t.edition === 3
+      (t.edition === 3 || t.edition === 4
         ? hint(
             estate.traits.length -
               Number(choice[4] >= 0) +
@@ -379,6 +408,13 @@ export function scene(t: Table, s: State, moves: Move[], selection: string): Sce
       const cls = 'person ' + (f === donor ? 'chosen ' : '') + (!f.uses ? 'dying ' : '')
       if (gift) {
         const loss = displaced(t, s, gift)
+        const right =
+          t.edition === 4 &&
+          donor &&
+          (donor.traits.length > f.uses || (loss !== undefined && donor.traits.length > 2))
+            ? wholeRight(t, donor, f, loss !== undefined && donor.traits.length > 2)
+            : undefined
+        const via = right === undefined ? '' : hint('Via ' + printed(t, right)[0] + ' · ' + trait(t, right))
         const price =
           loss === undefined
             ? ''
@@ -397,13 +433,14 @@ export function scene(t: Table, s: State, moves: Move[], selection: string): Sce
           html +
             '<em>Inherit all · +' +
             gain(t, s, gift) +
-            (t.edition === 3
+            (t.edition === 3 || t.edition === 4
               ? hint(
                   donor!.traits.length + ' traits · +' + (gain(t, s, gift) - donor!.traits.length) + ' bonus'
                 )
               : continuity(t, s, gift)
                 ? hint('Includes +3 intact')
                 : '') +
+            via +
             '</em>' +
             price,
           cls + ' eligible'
@@ -419,7 +456,21 @@ export function scene(t: Table, s: State, moves: Move[], selection: string): Sce
         (forced || !s.bequeathed || canRelay(t, s, donor)) &&
         f.uses > 0 &&
         overlaps(t, donor, f).length === 1
-      const reason = locked ? hint('Needs Legacy or Keepsake') : ''
+      let reason = locked ? hint('Needs Legacy or Keepsake') : ''
+      if (
+        t.edition === 4 &&
+        moves.length &&
+        donor &&
+        donor !== f &&
+        f.uses > 0 &&
+        !s.preview &&
+        (forced || !s.bequeathed || canRelay(t, s, donor))
+      ) {
+        const why = blocked(t, donor, f)
+        if (why === 'limit') reason = hint('Can take ' + f.uses + ' of ' + donor.traits.length)
+        if (why === 'match') reason = hint('Match · needs Legacy, Keepsake or Vigil at 1 use')
+        if (why === 'duplicates') reason = hint('Two or more matches')
+      }
       if ((forced && forced !== f) || s.preview) return '<div class="' + cls + '">' + html + reason + '</div>'
       return choose(f === donor ? '' : 'person:' + f.id, html + reason, cls)
     })
@@ -506,12 +557,24 @@ export function scene(t: Table, s: State, moves: Move[], selection: string): Sce
       body,
       dock:
         row('<b>' + person(id!) + '</b>', choose('', 'Close', 'link-btn')) +
-        (readings([id! * 2 + card.carrier]) || hint('No inscription.')),
+        (readings(t.edition === 4 ? [id! * 2, id! * 2 + 1] : [id! * 2 + card.carrier]) ||
+          hint('No inscription.')),
     }
   }
   const end = moves.find((m) => m[0] === 'end')
   const endButton = end ? commit(moves, end, explain(t, s, end), 'secondary') : ''
-  if (!donor) return { body, dock: row(hint('Tap a figure to pass an estate or spend a use.'), endButton) }
+  if (!donor)
+    return {
+      body,
+      dock: row(
+        hint(
+          t.edition === 4
+            ? 'Tap a figure. Uses also limit how many traits an heir can take.'
+            : 'Tap a figure to pass an estate or spend a use.'
+        ),
+        endButton
+      ),
+    }
   const caption = row(
     choose('tree:' + donor.id, person(donor.id) + ' · Family tree', 'tree-link'),
     forced ? hint('Estate due') : choose('', 'Close', 'link-btn')
@@ -563,6 +626,9 @@ export function scene(t: Table, s: State, moves: Move[], selection: string): Sce
     body,
     dock:
       caption +
+      (t.edition === 4
+        ? hint(donor.traits.length + ' traits · Each heir normally takes up to their remaining uses.')
+        : '') +
       (canRelay(t, s, donor) && !forced ? hint('Birthright · this heir can pass again now.') : take) +
       '<div class="options">' +
       pairs.concat(more).join('') +

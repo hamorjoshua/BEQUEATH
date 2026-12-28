@@ -3,7 +3,7 @@ import { choose } from './planner.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { deals } from './deals.ts'
-import { book, powers as registered, type Table } from './cards.ts'
+import { book, powers as registered, clauses, type Table } from './cards.ts'
 import { initial, play, legal, outcome, score, type State } from './game.ts'
 import { catalogue } from './catalogue.ts'
 import { random } from './stock.ts'
@@ -146,15 +146,22 @@ test('all 192 shuffles have printed winners at all eight ranks and every guide d
   const seen = new Set<string>()
   for (const [id, row] of catalogue.entries()) {
     const t = tableFor(challenge(id))
-    assert.equal(t.edition, 3)
-    assert.ok(t.live && t.deck.every((c) => c.power))
+    assert.equal(t.edition, 4)
+    assert.ok(t.live && t.deck.every((c) => c.power && c.extra?.length === 1))
+    for (const c of t.deck) {
+      const right = clauses(t, 2 * c.id + c.carrier)
+      const action = clauses(t, 2 * c.id + 1 - c.carrier)
+      assert.ok(right[0]?.wholeLimit || right[0]?.splitLimit)
+      assert.ok(action[0]?.action)
+    }
     seen.add(JSON.stringify(t.deck))
+    assert.equal(row[0], id + 1, 'Do not discard a deal based on the winning policy')
     assert.equal(row.length, 10)
     const targets = row.slice(2)
     assert.ok(targets.every((v, i) => v > 0 && (!i || v > targets[i - 1]!)))
     // Remove effects without changing any face, target or draw order. The guided
     // line must become illegal or fall short even at the easiest target.
-    const plain = { ...t, deck: t.deck.map((c) => ({ ...c, power: null })) }
+    const plain = { ...t, deck: t.deck.map((c) => ({ ...c, power: null, extra: [] })) }
     let state = initial(plain)
     for (const m of guideFor(challenge(id, 7))) {
       if (!legal(plain, state).some((x) => same(m, x))) break
@@ -215,7 +222,7 @@ test('the bag deals without replacement and protects adjacent runs across a refi
 test('reward offers vary, stack without erasing print, and survive save and resume', () => {
   const options = new Set<string>()
   for (let i = 0; i < 4; i++) {
-    const start: Fresh = { edition: 3, kind: 'journey', rank: 4, order: [i, i + 29, i + 71], picks: [] }
+    const start: Fresh = { edition: 4, kind: 'journey', rank: 4, order: [i, i + 29, i + 71], picks: [] }
     options.add(JSON.stringify(offers(start)))
     for (const a of [0, 1, 2])
       for (const b of [0, 1, 2]) {
@@ -233,7 +240,9 @@ test('reward offers vary, stack without erasing print, and survive save and resu
         ] as const) {
           assert.ok(table.deck[serial]!.power)
           assert.notEqual(table.deck[serial]!.power, added)
-          assert.deepEqual(table.deck[serial]!.extra, [added])
+          const base = tableFor(challenge(mode.order[2]!)).deck[serial]!
+          assert.ok(base.extra?.length === 1 && !base.extra.includes(added))
+          assert.deepEqual(table.deck[serial]!.extra, [...base.extra, added])
         }
         const save = { mode, moves: guideFor(mode) }
         assert.equal(outcome(table, replay(table, save.moves).at(-1)!), 'won')
@@ -241,7 +250,7 @@ test('reward offers vary, stack without erasing print, and survive save and resu
       }
   }
   assert.equal(options.size, 4)
-  const mode = { edition: 3, kind: 'journey', rank: 0, order: [0, 1, 2], picks: [] }
+  const mode = { edition: 4, kind: 'journey', rank: 0, order: [0, 1, 2], picks: [] }
   for (const update of [{ order: [0, 1, 1] }, { picks: [0, 3] }, { rank: 8 }, { order: [0, -1, 2] }]) {
     assert.equal(restore(JSON.stringify({ mode: { ...mode, ...update }, moves: [] })), null)
   }
@@ -279,8 +288,8 @@ test('hidden cards cannot affect the first choice or enter the planning table', 
   assert.equal(open.deck.filter(Boolean).length, count)
   assert.deepEqual(choose(open, start, random(419)), choose(visible(hidden, start), start, random(419)))
 })
-test('both earlier editions reproduce their hardest guides for every saved shuffle', () => {
-  for (const version of [1, 2] as const)
+test('all three earlier editions reproduce their hardest guides for every saved shuffle', () => {
+  for (const version of [1, 2, 3] as const)
     for (let i = 0; i < 192; i++) {
       const mode = challenge(i, 7, version),
         t = tableFor(mode)

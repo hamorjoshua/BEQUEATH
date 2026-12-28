@@ -27,6 +27,10 @@ export function sample(t: Table, path: Move[], limit: number, ops: Record<string
       ops.traits = (ops.traits ?? 0) + base
       ops.bonuses = (ops.bonuses ?? 0) + gain(t, s, m) - base
       if (m[0] === 'split' && m[4] === -1) count('preserved')
+      const over = distribution(s, m).some(
+        (row) => row.to !== null && row.traits.length > figure(s, row.to).uses
+      )
+      if (over) count(m[0] === 'whole' ? 'overWhole' : 'overSplit')
       const f = figure(s, m[1])
       if (f.uses > 0 && canRelay(t, s, f)) count('relay')
     }

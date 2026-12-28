@@ -15,6 +15,8 @@ type Transfer = {
 export type Clause = {
   text: string
   action?: 'gift' | 'recover' | 'foster' | 'endow' | 'claim' | 'exchange' | 'promote'
+  wholeLimit?: 'ignore' | 'lastUse'
+  splitLimit?: 'ignore' | 'equal'
   relay?: boolean
   preserve?: boolean
   replacement?: 'give' | 'take'
@@ -46,7 +48,7 @@ const archive = {
   Portion: { text: '+5 when this heir receives exactly two traits.', legacy: (c) => (c.share === 2 ? 5 : 0) },
 } satisfies Record<string, Clause>
 
-export const book = {
+const thirdBook = {
   ...archive,
   Balance: { text: '+1 in an equal division.', legacy: (c) => (c.even ? 1 : 0) },
   Legacy: {
@@ -70,17 +72,63 @@ export const book = {
   },
   Portion: { text: 'Divide two or more traits between two heirs with nothing lost.', preserve: true },
 } satisfies Record<string, Clause>
+export const book = {
+  ...thirdBook,
+  Legacy: {
+    text: 'Pass any size intact. You may replace one matching slip.',
+    replacement: 'give',
+    wholeLimit: 'ignore',
+  },
+  Keepsake: {
+    text: 'Receive any size intact. You may replace one matching slip.',
+    replacement: 'take',
+    wholeLimit: 'ignore',
+  },
+  Birthright: {
+    text: 'Pass any size intact. Normal matching rules apply. An heir taking this slip can pass again this turn.',
+    relay: true,
+    wholeLimit: 'ignore',
+  },
+  Vigil: {
+    text: 'Pass to an heir with one use for +1. Intact estates can then exceed their limit and replace one match.',
+    wholeLimit: 'lastUse',
+    legacy: thirdBook.Vigil.legacy,
+  },
+  Balance: {
+    text: 'Equal shares ignore both limits. Pass this slip in that division for +1.',
+    splitLimit: 'equal',
+    legacy: thirdBook.Balance.legacy,
+  },
+  Portion: {
+    text: 'Divide without either limit. You may pass every trait, even in a two-trait estate.',
+    preserve: true,
+    splitLimit: 'ignore',
+  },
+  Endow: {
+    text: 'Spend a use to give another figure a use. Their inheritance limit rises by one.',
+    action: 'endow',
+  },
+} satisfies Record<string, Clause>
 export type Power = keyof typeof book
 export const powers = Object.keys(book) as Power[]
 export const effects = Object.fromEntries(powers.map((p) => [p, book[p].text])) as Record<Power, string>
-const earlier: Partial<Record<Power, Clause>> = archive
-export function inscription(card: Card, p: Power) {
-  return card.legacy ? (earlier[p] ?? book[p]).text : effects[p]
+function clause(card: Card, p: Power): Clause {
+  return card.legacy ? archive[p] : card.thirdPrint ? thirdBook[p] : book[p]
 }
-export function clauses(card: Card): Clause[] {
-  return [card.power, ...(card.extra ?? [])].flatMap((p) =>
-    p ? [card.legacy ? (earlier[p] ?? book[p]) : book[p]] : []
-  )
+export function inscription(card: Card, p: Power) {
+  return clause(card, p).text
+}
+// In the fourth edition the original carrier holds a succession right.
+// The other slip carries the household action and any run reward.
+export function printed(t: Table, id: number): Power[] {
+  const card = t.deck[Math.floor(id / 2)]!
+  const primary = id % 2 === card.carrier
+  if (t.edition === 4) return primary ? (card.power ? [card.power] : []) : (card.extra ?? [])
+  return primary ? [card.power, ...(card.extra ?? [])].filter((p): p is Power => p !== null) : []
+}
+export function clauses(t: Table, id: number): Clause[] {
+  const c = t.deck[Math.floor(id / 2)]!
+  return printed(t, id).map((p) => clause(c, p))
 }
 // Classic practice uses the original six effects and reward choices.
 export const presets: Record<string, Power[]> = {
@@ -102,6 +150,7 @@ export const trade: Inscription[] = [
 ]
 export type Face = [Color, Emblem, number, Power, 0 | 1]
 export type Card = {
+  thirdPrint?: boolean
   legacy?: boolean
   id: number
   color: Color
@@ -111,7 +160,13 @@ export type Card = {
   extra?: Power[]
   carrier: 0 | 1
 }
-export type Table = { edition?: 1 | 2 | 3; live?: boolean; revised?: boolean; deck: Card[]; target: number }
+export type Table = {
+  edition?: 1 | 2 | 3 | 4
+  live?: boolean
+  revised?: boolean
+  deck: Card[]
+  target: number
+}
 export const names = [
   'Alder',
   'Briar',
@@ -131,8 +186,7 @@ export function trait(table: Table, id: number) {
   return id % 2 ? card.emblem : card.color
 }
 export function ability(table: Table, id: number) {
-  const card = table.deck[Math.floor(id / 2)]!
-  return id % 2 === card.carrier ? card.power : null
+  return printed(table, id)[0] ?? null
 }
 export function take<T>(items: T[], item: T) {
   const index = items.indexOf(item)
