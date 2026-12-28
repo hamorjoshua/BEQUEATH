@@ -14,10 +14,14 @@ type Transfer = {
 }
 export type Clause = {
   text: string
-  action?: 'gift' | 'recover' | 'foster' | 'endow'
+  action?: 'gift' | 'recover' | 'foster' | 'endow' | 'claim' | 'exchange' | 'promote'
+  relay?: boolean
+  preserve?: boolean
+  replacement?: 'give' | 'take'
   legacy?: (c: Transfer) => number
 }
-export const book = {
+// Historical text and behavior must survive an installed update.
+const archive = {
   Gift: { text: 'Spend a use to give away one trait. Keep at least one.', action: 'gift' },
   Reclaim: { text: 'Spend a use to reclaim an unclaimed trait you lack.', action: 'recover' },
   Foster: { text: 'Spend a use to seat the next figure in an empty chair.', action: 'foster' },
@@ -42,11 +46,41 @@ export const book = {
   Portion: { text: '+5 when this heir receives exactly two traits.', legacy: (c) => (c.share === 2 ? 5 : 0) },
 } satisfies Record<string, Clause>
 
+export const book = {
+  ...archive,
+  Balance: { text: '+1 in an equal division.', legacy: (c) => (c.even ? 1 : 0) },
+  Legacy: {
+    text: 'Pass three or more traits intact despite one match. The heir’s old copy is lost.',
+    replacement: 'give',
+  },
+  Keepsake: {
+    text: 'Receive three or more traits intact despite one match. Your old copy is lost.',
+    replacement: 'take',
+  },
+  Vigil: { text: '+1 when the heir has one use left.', legacy: (c) => (c.uses === 1 ? 1 : 0) },
+  Dowry: {
+    text: 'Spend a use to take one compatible trait from another figure. Leave them one.',
+    action: 'claim',
+  },
+  Covenant: { text: 'Spend a use to trade a trait for one from the unclaimed pile.', action: 'exchange' },
+  Birthright: { text: 'An heir receiving this slip can pass again on the same turn.', relay: true },
+  Seniority: {
+    text: 'Spend a use to move any figure behind the eldest to the front. They age next.',
+    action: 'promote',
+  },
+  Portion: { text: 'Divide two or more traits between two heirs with nothing lost.', preserve: true },
+} satisfies Record<string, Clause>
 export type Power = keyof typeof book
 export const powers = Object.keys(book) as Power[]
 export const effects = Object.fromEntries(powers.map((p) => [p, book[p].text])) as Record<Power, string>
+const earlier: Partial<Record<Power, Clause>> = archive
+export function inscription(card: Card, p: Power) {
+  return card.legacy ? (earlier[p] ?? book[p]).text : effects[p]
+}
 export function clauses(card: Card): Clause[] {
-  return [card.power, ...(card.extra ?? [])].flatMap((p) => (p ? [book[p]] : []))
+  return [card.power, ...(card.extra ?? [])].flatMap((p) =>
+    p ? [card.legacy ? (earlier[p] ?? book[p]) : book[p]] : []
+  )
 }
 // Classic practice uses the original six effects and reward choices.
 export const presets: Record<string, Power[]> = {
@@ -68,6 +102,7 @@ export const trade: Inscription[] = [
 ]
 export type Face = [Color, Emblem, number, Power, 0 | 1]
 export type Card = {
+  legacy?: boolean
   id: number
   color: Color
   emblem: Emblem
@@ -76,7 +111,7 @@ export type Card = {
   extra?: Power[]
   carrier: 0 | 1
 }
-export type Table = { live?: boolean; revised?: boolean; deck: Card[]; target: number }
+export type Table = { edition?: 1 | 2 | 3; live?: boolean; revised?: boolean; deck: Card[]; target: number }
 export const names = [
   'Alder',
   'Briar',

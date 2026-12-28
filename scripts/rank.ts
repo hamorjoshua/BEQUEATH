@@ -1,6 +1,6 @@
 // Rebuild offline. A single row is seeded independently of the order in
 // which candidates are visited. Only selection sees completed games.
-import { sample, qualifies } from './measure.ts'
+import { sample, qualifies, stripped } from './measure.ts'
 import { generate } from '../src/stock.ts'
 import { plan } from '../src/planner.ts'
 import { previous } from '../src/previous.ts'
@@ -10,7 +10,7 @@ for (let seed = 1; bank.length < limit; seed++) {
   const t = generate(seed)
   const early = Array.from({ length: 14 }, (_, i) => previous(t, 1669 + 23801 * i).peak).sort((a, b) => a - b)
   if (early[1]! < 17) continue
-  const trials = Array.from({ length: 18 }, (_, i) => {
+  const trials = Array.from({ length: 36 }, (_, i) => {
     const policy = 67507 + 100003 * i
     return { policy, ...plan(t, policy) }
   }).sort((a, b) => a.peak - b.peak)
@@ -21,7 +21,12 @@ for (let seed = 1; bank.length < limit; seed++) {
   const ops: Record<string, number> = {}
   sample(t, best.moves, high, ops)
   if ((ops.whole ?? 0) < 2 || (ops.split ?? 0) < 1) continue
-  const centre = Math.max(early[6]!, trials[3]!.peak)
+  // A broken guide alone is weak evidence. Give the same planner its
+  // full search budget to find a different route on the blank deck.
+  // Keep the evaluation policy seeds in benchmark.ts out of selection.
+  const blank = stripped(t)
+  if (trials.some(({ policy }) => plan(blank, policy).peak >= high)) continue
+  const centre = Math.max(early[6]!, trials[7]!.peak)
   // Use the old player to set the opening, and the stronger player to
   // anchor the upper ranks. Leave at least one point between thresholds.
   const targets = [
@@ -30,8 +35,8 @@ for (let seed = 1; bank.length < limit; seed++) {
     early[5]!,
     Math.round((early[6]! + centre) / 2),
     centre,
-    trials[9]!.peak,
-    trials[14]!.peak,
+    trials[18]!.peak,
+    trials[29]!.peak,
     high,
   ]
   for (let i = 1; i < 7; i++) targets[i] = Math.min(high - 7 + i, Math.max(targets[i - 1]! + 1, targets[i]!))

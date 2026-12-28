@@ -1,4 +1,6 @@
 import {
+  canRelay,
+  overlaps,
   continuity,
   displaced,
   dying,
@@ -9,7 +11,7 @@ import {
   type State,
   type Move,
 } from './game.ts'
-import { names, trait, effects, type Table } from './cards.ts'
+import { names, trait, inscription, type Table } from './cards.ts'
 import { choose, commit, label, two, stamp, zone, hint, tag, row, type Scene } from './pieces.ts'
 export const title = 'Bequeath'
 export const units = 'Renown'
@@ -60,8 +62,7 @@ export function explain(t: Table, s: State, m: Move): string {
           .join(', ')
       return (
         person(id) +
-        ' loses ' +
-        name(estate[lost]!) +
+        (lost === -1 ? ' divides without loss' : ' loses ' + name(estate[lost]!)) +
         '. ' +
         person(left) +
         ' takes ' +
@@ -89,6 +90,12 @@ export function explain(t: Table, s: State, m: Move): string {
       return person(m[1]) + ' gives up ' + name(m[2]) + ' and 1 renown'
     case 'marry':
       return person(m[1]) + ' gives ' + name(m[3]) + ' to ' + person(m[2]) + ' for ' + name(m[4])
+    case 'claim':
+      return person(m[1]) + ' takes ' + name(m[3]) + ' from ' + person(m[2])
+    case 'exchange':
+      return person(m[1]) + ' trades ' + name(m[2]) + ' for unclaimed ' + name(m[3])
+    case 'promote':
+      return person(m[1]) + ' moves ' + person(m[2]) + ' to the head of the house'
     case 'gift':
       return person(m[1]) + ' gives ' + name(m[3]) + ' to ' + person(m[2])
     case 'recover':
@@ -108,11 +115,20 @@ export function rules(t: Table) {
     ...classic.slice(0, 2),
     ...(t.revised
       ? [
-          'A single heir may have one trait in common. Their old copy, including any inscription, goes unclaimed. The incoming slip replaces it. Two matches block an intact inheritance.',
-          'Each trait passed earns 1 renown. Passing a whole estate earns 3 more if the donor still holds an entire estate of two or more slips inherited intact. This bonus applies once per transfer.',
+          t.edition === 3
+            ? 'You can replace one match in an estate of one or two traits. For three or more, the donor needs Legacy or the heir needs Keepsake. The heir’s old slip and its inscription go unclaimed. Two matches always block the transfer.'
+            : 'A single heir may have one trait in common. Their old copy, including any inscription, goes unclaimed. The incoming slip replaces it. Two matches block an intact inheritance.',
+          t.edition === 3
+            ? 'Each trait passed earns 1 renown. Passing on a complete inheritance of two or more traits in a whole estate adds 1. All bonuses together are limited to 1 per two traits passed, up to 2 per estate.'
+            : 'Each trait passed earns 1 renown. Passing a whole estate earns 3 more if the donor still holds an entire estate of two or more slips inherited intact. This bonus applies once per transfer.',
           'To divide three or more traits, lose one and share the rest between two heirs. Give each at least one. No duplicates. If no transfer is legal, the estate goes unclaimed.',
         ]
       : [classic[2]!]),
+    ...(t.edition === 3
+      ? [
+          'Portion can divide even two traits without losing one. Birthright lets its new heir pass again this turn. A trait may belong to a different figure after a trade. Tap the new holder to use its ability.',
+        ]
+      : []),
     'Open Family tree to follow a person or a single trait through successive heirs. Select a name to see their other branches.',
     ...classic.slice(3, 6),
     'The eldest loses a use when the turn ends. Settle any death, fill one seat and refresh actions.' +
@@ -311,12 +327,30 @@ function panel(t: Table, s: State, moves: Move[], selection: string) {
       '<div class="split-head"><div class="plans">' +
       plans +
       '</div>' +
-      row(tag('Unclaimed'), token(t, estate.traits[choice[4]]!), hint(s.unclaimed.length + 1 + ' / 10')) +
+      (choice[4] === -1
+        ? row(tag('Portion'), '<b>Nothing lost</b>', hint(s.unclaimed.length + ' / 10'))
+        : row(
+            tag('Unclaimed'),
+            token(t, estate.traits[choice[4]]!),
+            hint(s.unclaimed.length + 1 + ' / 10')
+          )) +
       '</div>' +
-      (s.unclaimed.length === 9 ? '<p class="loss">This would lose the house.</p>' : '') +
+      (choice[4] !== -1 && s.unclaimed.length === 9 ? '<p class="loss">This would lose the house.</p>' : '') +
+      (t.edition === 3
+        ? hint(
+            estate.traits.length -
+              Number(choice[4] >= 0) +
+              ' traits · +' +
+              (amount - estate.traits.length + Number(choice[4] >= 0)) +
+              ' bonus'
+          )
+        : '') +
       hint(
         'Choose a destination per trait. If necessary another trait swaps so each heir receives a share.'
       ) +
+      (choice[4] !== -1 && choices.some((m) => m[4] === -1)
+        ? choose(splitKey(choices.find((m) => m[4] === -1)!), 'Use Portion · lose nothing')
+        : '') +
       edit +
       row(
         choose(splitKey(choices[(index + choices.length - 1) % choices.length]!), '‹ Prev'),
@@ -363,14 +397,31 @@ export function scene(t: Table, s: State, moves: Move[], selection: string): Sce
           html +
             '<em>Inherit all · +' +
             gain(t, s, gift) +
-            (continuity(t, s, gift) ? hint('Includes +3 intact') : '') +
+            (t.edition === 3
+              ? hint(
+                  donor!.traits.length + ' traits · +' + (gain(t, s, gift) - donor!.traits.length) + ' bonus'
+                )
+              : continuity(t, s, gift)
+                ? hint('Includes +3 intact')
+                : '') +
             '</em>' +
             price,
           cls + ' eligible'
         )
       }
-      if ((forced && forced !== f) || s.preview) return '<div class="' + cls + '">' + html + '</div>'
-      return choose(f === donor ? '' : 'person:' + f.id, html, cls)
+      const locked =
+        moves.length > 0 &&
+        t.edition === 3 &&
+        donor &&
+        donor !== f &&
+        !s.preview &&
+        donor.traits.length > 2 &&
+        (forced || !s.bequeathed || canRelay(t, s, donor)) &&
+        f.uses > 0 &&
+        overlaps(t, donor, f).length === 1
+      const reason = locked ? hint('Needs Legacy or Keepsake') : ''
+      if ((forced && forced !== f) || s.preview) return '<div class="' + cls + '">' + html + reason + '</div>'
+      return choose(f === donor ? '' : 'person:' + f.id, html + reason, cls)
     })
     .join('')
   const upcoming = s.preview
@@ -432,17 +483,30 @@ export function scene(t: Table, s: State, moves: Move[], selection: string): Sce
     return { body, sheet: tree(t, s, Number(x), y === undefined ? undefined : Number(y)) }
   if (!moves.length || s.preview) return { body }
   if (action === 'divide') return { body, sheet: panel(t, s, moves, selection) }
+  // Each inscription stays beside the physical trait that carries it.
+  const readings = (ids: number[]) => {
+    const rows = ids.flatMap((i) =>
+      printed(t, i).map(
+        (p) =>
+          '<li>' +
+          stamp(trait(t, i)) +
+          '<div><b>' +
+          p +
+          '</b> ' +
+          inscription(t.deck[Math.floor(i / 2)]!, p) +
+          '</div></li>'
+      )
+    )
+    if (!rows.length) return ''
+    return '<ul class="abilities" aria-label="Abilities by trait">' + rows.join('') + '</ul>'
+  }
   if (action === 'waiting') {
     const card = t.deck[id!]!
     return {
       body,
       dock:
         row('<b>' + person(id!) + '</b>', choose('', 'Close', 'link-btn')) +
-        hint(
-          printed(t, id! * 2 + card.carrier)
-            .map((p) => p + ' · ' + effects[p])
-            .join(' ') || 'No inscription.'
-        ),
+        (readings([id! * 2 + card.carrier]) || hint('No inscription.')),
     }
   }
   const end = moves.find((m) => m[0] === 'end')
@@ -452,8 +516,7 @@ export function scene(t: Table, s: State, moves: Move[], selection: string): Sce
     choose('tree:' + donor.id, person(donor.id) + ' · Family tree', 'tree-link'),
     forced ? hint('Estate due') : choose('', 'Close', 'link-btn')
   )
-  const inherited = donor.traits.flatMap((i) => printed(t, i).map((p) => '<b>' + p + '</b> · ' + effects[p]))
-  const text = hint([...new Set(inherited)].join(' '))
+  const text = readings(donor.traits)
   const byPair = new Map<string, Split>()
   for (const m of relevant)
     if (m[0] === 'split') {
@@ -480,7 +543,17 @@ export function scene(t: Table, s: State, moves: Move[], selection: string): Sce
       return commit(moves, list[0]!, explain(t, s, list[0]!), op === 'unclaimed' ? 'warn' : 'soft')
     return choose(
       'act:' + donor.id + ':' + op,
-      (op === 'recover' ? 'Reclaim' : op[0]!.toUpperCase() + op.slice(1)) + ' · ' + list.length
+      (op === 'claim'
+        ? 'Dowry'
+        : op === 'exchange'
+          ? 'Covenant'
+          : op === 'promote'
+            ? 'Seniority'
+            : op === 'recover'
+              ? 'Reclaim'
+              : op[0]!.toUpperCase() + op.slice(1)) +
+        ' · ' +
+        list.length
     )
   })
   const take = relevant.some((m) => m[0] === 'whole')
@@ -490,11 +563,11 @@ export function scene(t: Table, s: State, moves: Move[], selection: string): Sce
     body,
     dock:
       caption +
-      take +
+      (canRelay(t, s, donor) && !forced ? hint('Birthright · this heir can pass again now.') : take) +
       '<div class="options">' +
       pairs.concat(more).join('') +
       '</div>' +
-      text +
-      (donor === forced ? '' : endButton),
+      (donor === forced ? '' : endButton) +
+      text,
   }
 }

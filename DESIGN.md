@@ -6,13 +6,15 @@ Four figures start in age order in a household of five seats. Two more are visib
 
 Once per figure per turn, spend one use to activate an ability or inspect the cradle as far as the figure’s trait count. Looking requires at least two traits and two waiting figures. Bring one to the front. Once per turn two unused figures may marry and exchange traits they each lack. Both spend a use. Once per turn you may also pay one renown to renounce a trait while keeping at least one.
 
-Each turn permits one early bequest. A figure with no uses left must pass immediately after the current action finishes. Resolve ties oldest first. Forced transfers leave the voluntary bequest available. Only figures with a use left can inherit.
+Each turn permits one early bequest. An heir who receives Birthright and still holds that slip may make another bequest on the same turn. A figure with no uses left must pass immediately after the current action finishes. Resolve ties oldest first. Forced transfers leave the voluntary bequest available. Only figures with a use left can inherit.
 
-- To **pass intact**, tap a member and then a highlighted heir. One shared trait is legal. The heir surrenders their existing copy with its inscription to the unclaimed pile and takes the incoming copy. Two matches prevent this transfer. Check the surrendered slip and the loss count before committing.
-- To **divide** three or more traits, choose a named pair. The estate title and both heirs stay visible together. Each heir needs a nonempty share, and exactly one trait goes unclaimed. Tap each trait’s destination. The closest legal swap fills any resulting gap. Review the updated columns, unclaimed trait and total before committing. The arrows also enumerate every legal partition for this pair.
+- To **pass intact**, tap a member and then a highlighted heir. One shared trait is legal for one or two incoming traits. For three or more, the donor must hold Legacy or the heir must hold Keepsake to replace a match. A transfer without a match always works. The heir surrenders their existing copy with its inscription to the unclaimed pile and takes the incoming copy. Two matches prevent this transfer. Check the surrendered slip and the loss count before committing.
+- To **divide** three or more traits, choose a named pair. The estate title and both heirs stay visible together. Each heir needs a nonempty share and normally one trait goes unclaimed. With Portion on the estate, you can divide as few as two traits with no loss. You may still choose to lose a trait when dividing three or more. Tap each trait’s destination. The closest legal swap fills any resulting gap. Review the updated columns, unclaimed trait and total before committing. The arrows also enumerate every legal partition for this pair.
 - If neither route works, all the traits go unclaimed.
 
-Each trait passed earns 1 renown. Pass intact for an extra 3 if the donor holds every original slip of a previous intact inheritance of at least two traits. This pays once per estate. The bonus follows the identity of the slips, so replacing a matching trait can break the line. Birthright compares the heir’s remaining uses with the donor’s, Seniority rewards the oldest other figure with a use left, and Portion rewards a share of exactly two traits.
+Each trait passed earns 1 renown. Passing intact adds 1 if the donor still holds every slip of a previous intact inheritance of at least two traits. Balance adds 1 for equal shares and Vigil adds 1 when its heir has one use left. All bonuses combined, including continuity, are capped at one per two traits passed and two per estate. Four passed traits can therefore earn 4, 5 or 6. The preview separates the base from the bonus.
+
+Every inscription appears on a separate row beside its trait. Dowry moves a compatible trait from another figure who can spare it. Covenant exchanges a held trait for an unclaimed one, including a different copy with the same name. Seniority moves a figure to the front of the household so they age next. Each action costs one use. Moving a trait carries its rights with it.
 
 Open **Family tree** above the house or from a selected figure. Choose a slip to follow its path from the original portrait through each transfer, including marriage, gifts, surrender and reclamation. Tap a portrait to see incoming estates and the recipients of each share. The family contains only seated and finished figures. The path is reconstructed from saved decisions on resume and undo.
 
@@ -20,42 +22,46 @@ End turn ages the eldest by a use. Resolve any death, seat one figure if possibl
 
 ## Shuffles, ranks and runs
 
-The live catalogue has 192 entries. Each shuffles one of eight original card sets and assigns printed abilities from a pool of thirteen abilities. A local bag draws without replacement. The catalogue is finite and its orders can recur in later cycles. The game saves the deal, starting rank, reward choices and move list. Reloading restores the same game. A fresh attempt draws another order. New saves record edition 2. Unversioned ranked saves resume under the first edition, including reward offers and guide decisions. The original practice puzzles remain separate.
+The live catalogue has 192 entries. Each shuffles one of eight original card sets and assigns printed abilities from a pool of thirteen abilities. A local bag draws without replacement. The catalogue is finite and its orders can recur in later cycles. The game saves the deal, starting rank, reward choices and move list. Reloading restores the same game. A fresh attempt draws another order. New ranked saves record edition 3. Earlier saves retain their own catalogue, rules, inscriptions, rewards and guide decisions. Unversioned ranked saves use the first edition. The original practice puzzles remain separate.
 
-In a three-deal run, each new stage adds two ranks up to rank 8. Offers depend on the draw and previous choice. A reward adds a scoring ability to a figure’s printed trait for the rest of the run. The same recipient cannot receive both rewards, and no reward duplicates the recipient’s print. The reference line stays legal. A reward can bring victory forward.
+In a three-deal run, each new stage adds two ranks up to rank 8. Offers depend on the draw and previous choice. A reward adds an ability to a figure’s printed trait for the rest of the run. The same recipient cannot receive both rewards, and no reward duplicates the recipient’s print. The reference line stays legal. A reward can bring victory forward.
 
 ## Difficulty and card text
 
-The planner compares estate values, the loss budget and household actions. For five promising transfers it also prices an onward inheritance after aging or succession. It sees the household, past events and the public cradle preview. Its short search favors immediate succession over marriage and gifts. The decision function receives a new public projection on each move. It has no deck seed, solution or threshold.
+The third edition planner compares the six most promising transfers, including the next possible inheritance, and values the rights an heir will carry forward. It can use claims, gifts, promotions and exchanges. It skips marriage, Endow and looking further into the cradle. The decision function receives only the visible board with the public cradle preview. The second edition uses its original planner. The comparison across editions includes changes in both rules and strategy.
 
-To reproduce the 192 shuffles, run `node scripts/rank.ts > candidate.ts` and compare with `src/catalogue.ts`. Fourteen trials of the earlier policy anchor the opening ranks. Eighteen trials of the new planner set the upper targets. Rank 8 takes the highest demonstrated peak. Require strictly increasing targets spanning at least 14 points. Reject the guide if it can still beat Rank 1 with all text stripped. The selected guide must pass at least two estates intact and divide at least one. The tests replay winning guides at all 1,536 combinations of shuffle and rank.
+To regenerate the catalogue run `node scripts/rank.ts > candidate.ts` and compare with `src/catalogue.ts`. The generator uses 14 trials of the earlier policy to anchor the opening and 36 trials of the planner to set the upper targets. Rank 8 takes the demonstrated peak. Targets increase strictly across at least 14 points. Reject a guide if its exact line still wins Rank 1 when all inscriptions are removed. Each selected guide passes at least two estates intact and divides at least one. The planner then gets the same 36 decision seeds on the stripped deck to find other routes. Discard a candidate if any of those routes reaches the full Rank 8 target.
 
-Run `node scripts/benchmark.ts` for five other decision seeds per shuffle. All 960 attempts contribute to each rank. **Before** uses the new planner on the previous rules, decks and targets. **Read** uses that planner on the revised game. **Unread** plans on blank cards and replays those decisions with the printed effects still in force. **Plain** also removes the effects from scoring. **Earlier planner** runs the earlier policy on the revised game, with support for the available moves.
+Tests replay winning guides for every shuffle at all eight ranks (1,536 combinations). For each of the 192 Rank 8 guides, at least one move becomes illegal if you remove the print from the very same position. This checks a change to legal play separately from the effect on score.
 
-| Rank | Before | Read | Unread | Plain | Earlier planner |
+Run `node scripts/benchmark.ts` for five different decision seeds per shuffle, excluded from catalogue generation. Each row includes 960 attempts. **Previous** plays the second edition with its own decks and targets. **Read** uses the new rules and print. **Unread** plans on a blank public position and resolves moves with effects active. If the chosen move is unavailable, it uses the first legal move. This happened 2 times. **Plain** removes the effects entirely. **Earlier policy** plays the third edition with the simpler heuristic.
+
+| Rank | Previous | Read | Unread | Plain | Earlier policy |
 | ---: | ---: | ---: | ---: | ---: | ---: |
-| 1 | 98.5% | 98.2% | 69.3% | 42.4% | 88.6% |
-| 2 | 95.9% | 95.2% | 55.6% | 27.0% | 74.9% |
-| 3 | 91.8% | 90.6% | 45.2% | 18.5% | 62.7% |
-| 4 | 88.3% | 83.3% | 33.3% | 9.4% | 46.3% |
-| 5 | 83.0% | 76.3% | 26.9% | 6.3% | 37.4% |
-| 6 | 76.3% | 50.8% | 12.9% | 2.1% | 16.1% |
-| 7 | 68.0% | 26.4% | 6.1% | 1.3% | 7.0% |
-| 8 | 58.1% | 6.8% | 1.0% | 0.0% | 1.6% |
+| 1 | 98.2% | 98.0% | 96.5% | 96.4% | 88.0% |
+| 2 | 95.2% | 96.4% | 92.4% | 92.4% | 77.5% |
+| 3 | 90.6% | 94.3% | 88.3% | 87.9% | 65.2% |
+| 4 | 83.3% | 88.3% | 74.8% | 73.9% | 40.1% |
+| 5 | 76.3% | 78.5% | 59.4% | 58.6% | 28.1% |
+| 6 | 50.8% | 51.7% | 31.7% | 30.7% | 9.3% |
+| 7 | 26.4% | 20.4% | 8.4% | 8.0% | 1.3% |
+| 8 | 6.8% | 2.9% | 0.1% | 0.1% | 0.0% |
 
-A second check removes random variation in the planner’s scores. It won 141 of 192 previous Rank 8 deals and 14 of 192 revised deals.
+With decision noise removed, the planner won 14 of 192 previous Rank 8 deals and 15 of 192 current deals. This check shows how sensitive the result is to the way the planner chooses between moves.
 
 ## What happened in play
 
-The previous guides made 294 intact transfers and 1,382 divisions. The new guides made **931 intact transfers and 898 divisions**. Of the intact transfers, 585 displaced an old slip and 520 earned the continuation bonus. Both can happen together.
+The 192 Rank 8 guides earned **11,702 from traits and 907 from bonuses**. Bonuses supplied 7.2% of gross renown, down from 11,958 of 21,288 (56.2%). This comparison is before the cost of renouncing traits. The current guides also spent 307 renown on renunciations.
 
-Across the 960 separate Rank 8 attempts, 4,456 estates went to one heir and 4,044 were divided. Another 1,033 estates had no legal heir. Among the intact estates, 2,464 cost the heir a matching slip and 2,340 earned the bonus. These frequencies describe the tested planner. In particular, it rarely made a gift.
+The guides passed 1,204 estates intact, divided 673 and left 16 unclaimed. The previous guides passed 931 intact and divided 898. The new guides used the right to replace a match on 666 large estates. They made 141 divisions without loss, 65 extra voluntary transfers with Birthright, 70 changes of seniority, 90 claims by Dowry and 16 trades with the unclaimed pile.
 
-The guide selector sees the final scores. The additional trials include wins and losses, use different decision seeds and share the same catalogue and planner family. These are repeated trials on selected decks. They cannot establish human difficulty, predict another bot’s win rate or prove that every winning route needs an ability. Run rewards can lower difficulty.
+In the separate 960 trials, 4,727 estates passed intact, 3,447 were divided and 1,207 went unclaimed. Traits supplied 44,716 renown and bonuses 3,260. A preliminary catalogue that checked only whether stripping the winning line broke it gave 2.6% at Rank 8 both with and without reading. The extra blank-deck search selects for deals that reward the printed rights. The final results depend on that selection.
+
+The selector sees completed games. The benchmark includes wins and losses on the same selected catalogue, using other decision seeds within the same family of planners. Human players, independent bots and players with run rewards may perform differently. The test of a particular route leaves open the possibility of other winning lines.
 
 ## Extending the cards
 
-Add a named entry with rules text and a typed effect to the book in `src/cards.ts`. The registry supplies the power names and descriptions. Use an existing action or a scoring function on the carrier token. The scoring function sees the type of division, estate and share size, provenance and uses left. Combining these effects needs no change to the move engine. A genuinely new type of move still needs legality, resolution and controls. Include new cards in a new print run and version its catalogue before shipping it. Keep old seeds and print runs readable for saves.
+Add a named entry with rules text and a typed effect to the book in `src/cards.ts`. The registry supplies the power names and descriptions. Use an action, a replacement right, permission for a further transfer or lossless division, or a scoring function on the carrier token. The scoring function sees the type of division, estate and share size, provenance and uses left. Combining these effects needs no change to the move engine. A genuinely new type of move still needs legality, resolution and controls. Include new cards in a new print run and version its catalogue before shipping it. Keep old seeds and print runs readable for saves.
 
 ## Appendix · Original practice rules
 

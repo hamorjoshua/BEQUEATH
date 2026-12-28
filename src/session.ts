@@ -1,4 +1,5 @@
 import { powers, rewards, transfers, trade, type Power, type Table, type Inscription } from './cards.ts'
+import { second } from './second.ts'
 import { original } from './original.ts'
 import { previous } from './previous.ts'
 import { catalogue } from './catalogue.ts'
@@ -9,7 +10,7 @@ import { initial, legal, outcome, play, type State, type Move } from './game.ts'
 
 // The old single and run formats stay readable as practice saves.
 export type Fresh = {
-  edition: 1 | 2
+  edition: 1 | 2 | 3
   kind: 'challenge' | 'journey'
   rank: number
   order: number[]
@@ -36,8 +37,8 @@ export function fresh(m: Mode): m is Fresh {
   return m.kind === 'challenge' || m.kind === 'journey'
 }
 export const rankOf = (m: Fresh) => Math.min(7, m.rank + m.picks.length * 2)
-const bank = (m: Fresh) => (m.edition === 1 ? original : catalogue)
-export const challenge = (id: number, rank = 0, edition: 1 | 2 = 2): Fresh => ({
+const bank = (m: Fresh) => (m.edition === 1 ? original : m.edition === 2 ? second : catalogue)
+export const challenge = (id: number, rank = 0, edition: 1 | 2 | 3 = 3): Fresh => ({
   edition,
   kind: 'challenge',
   rank,
@@ -77,14 +78,26 @@ export function drawOrder(bag: number[], size: number, roll: () => number, avoid
 const upgrades: Power[] = ['Balance', 'Legacy', 'Keepsake', 'Dowry', 'Vigil', 'Covenant']
 export function offers(m: Fresh, stage = m.picks.length): Inscription[] {
   const r = random((m.order[0]! + 1) * 12737 + (m.order[stage + 1]! + 13) * 131071)
-  const next = m.order.slice(stage + 1).map((id) => generate(bank(m)[id]![0]!, m.edition === 1))
+  const next = m.order.slice(stage + 1).map((id) => generate(bank(m)[id]![0]!, m.edition))
   const prior = stage ? offers(m, 0)[m.picks[0]!]![0] : -1
   const ids = shuffle(
     Array.from({ length: 6 }, (_, i) => i).filter((i) => i !== prior),
     r
   )
   // Never replace a printed ability or put a duplicate on its carrier.
-  const available = shuffle(upgrades, r)
+  // A reward must never remove a forced move from a verified guide.
+  const extras: Power[] = [
+    'Balance',
+    'Vigil',
+    'Dowry',
+    'Endow',
+    'Covenant',
+    'Seniority',
+    'Gift',
+    'Reclaim',
+    'Foster',
+  ]
+  const available = shuffle(m.edition === 3 ? extras : upgrades, r)
   return ids.slice(0, 3).map((id) => {
     const k = available.findIndex((p) => next.every((t) => t.deck[id]!.power !== p))
     return [id, available.splice(k, 1)[0]!]
@@ -93,7 +106,7 @@ export function offers(m: Fresh, stage = m.picks.length): Inscription[] {
 export function tableFor(mode: Mode): Table {
   if (fresh(mode)) {
     const row = bank(mode)[mode.order[mode.picks.length]!]!
-    const t = generate(row[0]!, mode.edition === 1)
+    const t = generate(row[0]!, mode.edition)
     t.target = row[2 + rankOf(mode)]!
     mode.picks.forEach((pick, i) => {
       const [id, power] = offers(mode, i)[pick]!
@@ -112,7 +125,7 @@ export function tableFor(mode: Mode): Table {
     const [color, emblem, value, printed] = row
     const power =
       mode.kind === 'run' ? (active.get(id) ?? null) : mode.enabled.includes(printed) ? printed : null
-    return { id, color, emblem, value, power, carrier: row[4] }
+    return { id, legacy: true, color, emblem, value, power, carrier: row[4] }
   })
   return { target: deal.target, deck }
 }
@@ -133,9 +146,9 @@ export function replay(t: Table, moves: Move[]) {
 export function guideFor(mode: Mode): Move[] {
   if (fresh(mode)) {
     const row = bank(mode)[mode.order[mode.picks.length]!]!
-    // Reproduce the verified decisions on the unmodified shuffle. Bonus
-    // inscriptions cannot remove legal moves. Stop at an earlier victory.
-    const path = (mode.edition === 1 ? previous : plan)(generate(row[0]!, mode.edition === 1), row[1]!).moves
+    // Replay the verified decisions from the original print. Rewards
+    // preserve that path and can bring victory forward.
+    const path = (mode.edition === 1 ? previous : plan)(generate(row[0]!, mode.edition), row[1]!).moves
     const table = tableFor(mode)
     let state = initial(table)
     const result: Move[] = []
@@ -162,7 +175,7 @@ function validMode(m: Mode) {
   if (fresh(m)) {
     const count = m.kind === 'journey' ? 3 : 1
     return (
-      (m.edition === 1 || m.edition === 2) &&
+      (m.edition === 1 || m.edition === 2 || m.edition === 3) &&
       Number.isInteger(m.rank) &&
       m.rank >= 0 &&
       m.rank < 8 &&

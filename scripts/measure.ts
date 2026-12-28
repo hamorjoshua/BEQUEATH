@@ -1,4 +1,16 @@
-import { initial, legal, play, score, type Move, displaced, continuity } from '../src/game.ts'
+import {
+  initial,
+  legal,
+  play,
+  score,
+  type Move,
+  distribution,
+  figure,
+  gain,
+  canRelay,
+  displaced,
+  continuity,
+} from '../src/game.ts'
 import type { Table } from '../src/cards.ts'
 
 export function sample(t: Table, path: Move[], limit: number, ops: Record<string, number> = {}) {
@@ -8,8 +20,21 @@ export function sample(t: Table, path: Move[], limit: number, ops: Record<string
   for (const m of path) {
     if (score(t, s) >= limit) break
     count(m[0])
+    if (m[0] === 'whole' || m[0] === 'split') {
+      const base = distribution(s, m)
+        .filter((x) => x.to !== null)
+        .reduce((n, x) => n + x.traits.length, 0)
+      ops.traits = (ops.traits ?? 0) + base
+      ops.bonuses = (ops.bonuses ?? 0) + gain(t, s, m) - base
+      if (m[0] === 'split' && m[4] === -1) count('preserved')
+      const f = figure(s, m[1])
+      if (f.uses > 0 && canRelay(t, s, f)) count('relay')
+    }
     if (m[0] === 'whole') {
-      if (displaced(t, s, m) !== undefined) count('replacements')
+      if (displaced(t, s, m) !== undefined) {
+        count('replacements')
+        if (figure(s, m[1]).traits.length > 2) count('largeReplacements')
+      }
       if (continuity(t, s, m)) count('continuations')
     }
     s = play(t, s, m)
