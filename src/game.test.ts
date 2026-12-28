@@ -132,3 +132,88 @@ test('the tenth displaced trait loses even when the score reaches the target', (
   assert.match(scene(t, s, legal(t, s), 'person:0').body, /Lose the house/)
   assert.equal(outcome(t, play(t, s, ['whole', 0, 3])), 'lost')
 })
+
+function liveTable() {
+  const t = { ...tableFor(blank()), live: true, revised: true, edition: 3 as const, target: 999 }
+  for (const c of t.deck) c.legacy = false
+  return t
+}
+
+test('the right to replace a duplicate travels with the slip and works from the correct side', () => {
+  const t = liveTable()
+  const s = replay(t, [['whole', 0, 1], ['end']]).at(-1)!
+  const canPass = () => legal(t, s).some((m) => m.join() === 'whole,1,3')
+  assert.equal(canPass(), false)
+  assert.match(scene(t, s, legal(t, s), 'person:1').body, /Needs Legacy or Keepsake/)
+  t.deck[0]!.power = 'Keepsake'
+  assert.equal(canPass(), false)
+  t.deck[0]!.power = 'Legacy'
+  assert.equal(canPass(), true)
+  t.deck[0]!.power = null
+  t.deck[3]!.power = 'Keepsake'
+  assert.equal(canPass(), true)
+  const next = play(t, s, ['whole', 1, 3])
+  assert.deepEqual(next.unclaimed, [6])
+  assert.ok(figure(next, 3).traits.includes(0))
+  assert.equal(next.renown, 7)
+})
+test('Portion divides two slips with no loss, Birthright lets the recipient pass again', () => {
+  const t = liveTable()
+  const s = initial(t)
+  assert.ok(!legal(t, s).some((m) => m[0] === 'split'))
+  t.deck[0]!.power = 'Portion'
+  const m = legal(t, s).find((m) => m.join() === 'split,0,1,2,-1,1')!
+  assert.ok(m)
+  assert.deepEqual(
+    distribution(s, m).map((r) => r.traits),
+    [[0], [1]]
+  )
+  const split = play(t, s, m)
+  assert.equal(split.renown, 2)
+  assert.deepEqual(split.unclaimed, [])
+  assert.ok(!legal(t, split).some((m) => m[0] === 'whole'))
+  t.deck[0]!.power = 'Birthright'
+  const recipient = play(t, s, ['whole', 0, 1])
+  assert.ok(legal(t, recipient).some((m) => m.join() === 'whole,1,2'))
+  assert.ok(!legal(t, recipient).some((m) => m[0] === 'whole' && m[1] !== 1))
+  assert.deepEqual(
+    play(t, recipient, ['whole', 1, 2]).lineage.map((r) => r.to),
+    [1, 2]
+  )
+})
+test('slips move between figures and unclaimed, with a separate reading for each power', () => {
+  const t = liveTable()
+  t.deck[0]!.power = 'Dowry'
+  t.deck[1]!.power = 'Covenant'
+  t.deck[2]!.power = 'Seniority'
+  const start = initial(t)
+  start.renown = 2
+  const moved = play(t, start, ['promote', 2, 3])
+  assert.equal(moved.house[0]!.id, 3)
+  assert.equal(figure(moved, 2).uses, 2)
+  const taken = play(t, moved, ['claim', 0, 1, 2])
+  assert.deepEqual(figure(taken, 1).traits, [3])
+  assert.equal(taken.passage.at(-1)?.via, 'Dowry')
+  const dock = scene(t, taken, legal(t, taken), 'person:0').dock!
+  assert.match(dock, /<ul class="abilities".*<li>.*Dowry.*<\/li><li>.*Covenant.*<\/li>/)
+  const s = play(t, play(t, taken, ['renounce', 2, 4]), ['end'])
+  assert.ok(legal(t, s).some((m) => m.join() === 'exchange,0,1,4'))
+  const after = play(t, s, ['exchange', 0, 1, 4])
+  assert.deepEqual(after.unclaimed, [1])
+  assert.ok(figure(after, 0).traits.includes(4))
+  assert.deepEqual(
+    after.passage.slice(-2).map((x) => [x.token, x.to]),
+    [
+      [1, null],
+      [4, 0],
+    ]
+  )
+})
+test('all bonuses together are capped, even with several reward inscriptions', () => {
+  const t = liveTable()
+  t.deck[0]!.power = 'Vigil'
+  t.deck[0]!.extra = ['Vigil']
+  const s = initial(t)
+  figure(s, 1).uses = 1
+  assert.equal(play(t, s, ['whole', 0, 1]).renown, 3)
+})

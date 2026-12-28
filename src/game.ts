@@ -6,7 +6,8 @@ export type Move =
   | ['unclaimed', number]
   | ['look' | 'choose' | 'foster', number]
   | ['marry', number, number, number, number]
-  | ['gift', number, number, number]
+  | ['gift' | 'claim' | 'exchange', number, number, number]
+  | ['promote', number, number]
   | ['end']
 export type Deal = { deck: Face[]; target: number; guide: Move[] }
 export type Figure = { id: number; uses: number; traits: number[]; acted: boolean }
@@ -65,6 +66,20 @@ const accepts = (t: Table, f: Figure, id: number) =>
 export function overlaps(t: Table, donor: Figure, heir: Figure) {
   return heir.traits.filter((token) => !accepts(t, donor, token))
 }
+// Small estates have the ordinary replacement right. In a larger
+// inheritance the right must travel with one of these two figures.
+export function permits(t: Table, donor: Figure, heir: Figure) {
+  if (!t.revised) return false
+  if (t.edition !== 3 || donor.traits.length <= 2) return true
+  return (
+    donor.traits.some((id) => inherited(t, id).some((c) => c.replacement === 'give')) ||
+    heir.traits.some((id) => inherited(t, id).some((c) => c.replacement === 'take'))
+  )
+}
+export function intact(t: Table, donor: Figure, heir: Figure) {
+  const matches = overlaps(t, donor, heir).length
+  return matches === 0 || (matches === 1 && permits(t, donor, heir))
+}
 export function displaced(t: Table, s: State, m: Move) {
   if (!t.revised || m[0] !== 'whole') return undefined
   return overlaps(t, figure(s, m[1]), figure(s, m[2]))[0]
@@ -79,17 +94,19 @@ export function continuity(t: Table, s: State, m: Move) {
       row.traits.every((id) => f.traits.includes(id)) &&
       s.lineage.filter((a) => a.from === row.from).length === 1
   )
-    ? 3
+    ? t.edition === 3
+      ? 1
+      : 3
     : 0
 }
 function estates(t: Table, s: State, donor: Figure, moves: Move[]) {
   const heirs = s.house.filter((f) => f !== donor && f.uses > 0)
   const count = moves.length
-  for (const h of heirs)
-    if (overlaps(t, donor, h).length <= (t.revised ? 1 : 0)) moves.push(['whole', donor.id, h.id])
+  for (const h of heirs) if (intact(t, donor, h)) moves.push(['whole', donor.id, h.id])
   // Each bit corresponds to a position in the estate. At most ten traits
   // can coexist. Only branch over traits that either heir could accept.
-  if (donor.traits.length >= 3)
+  const keepAll = donor.traits.some((id) => inherited(t, id).some((c) => c.preserve))
+  if (donor.traits.length >= (keepAll ? 2 : 3))
     for (const [index, a] of heirs.entries())
       for (const b of heirs.slice(index + 1)) {
         let left = 0,
@@ -99,8 +116,9 @@ function estates(t: Table, s: State, donor: Figure, moves: Move[]) {
           if (accepts(t, b, token)) right |= 1 << i
         })
         const full = (1 << donor.traits.length) - 1
-        for (const lost of donor.traits.keys()) {
-          const pass = full ^ (1 << lost)
+        // -1 records a lossless split. Keep ordinary divisions available.
+        for (let lost = keepAll ? -1 : 0; lost < donor.traits.length; lost++) {
+          const pass = lost < 0 ? full : full ^ (1 << lost)
           if (pass & ~(left | right)) continue
           const required = pass & ~right,
             flexible = pass & right & left
@@ -117,6 +135,16 @@ export function inherited(t: Table, id: number) {
   const c = t.deck[Math.floor(id / 2)]!
   return id % 2 === c.carrier ? clauses(c) : []
 }
+export function canRelay(t: Table, s: State, f: Figure) {
+  return (
+    s.bequeathed &&
+    f.traits.some(
+      (id) =>
+        inherited(t, id).some((c) => c.relay) &&
+        s.lineage.some((e) => e.to === f.id && e.turn === s.turn && e.traits.includes(id))
+    )
+  )
+}
 export function legal(t: Table, s: State): Move[] {
   if (outcome(t, s) !== 'playing') return []
   if (s.preview) return s.cradle.slice(0, s.preview).map((_, i) => ['choose', i])
@@ -127,7 +155,7 @@ export function legal(t: Table, s: State): Move[] {
     return moves
   }
   for (const f of s.house) {
-    if (!s.bequeathed) estates(t, s, f, moves)
+    if (!s.bequeathed || canRelay(t, s, f)) estates(t, s, f, moves)
     if (!s.renounced && s.renown > 0 && f.traits.length > 1)
       for (const token of f.traits) moves.push(['renounce', f.id, token])
     if (f.acted) continue
@@ -138,6 +166,19 @@ export function legal(t: Table, s: State): Move[] {
         if (other !== f)
           for (const token of f.traits)
             if (accepts(t, other, token)) moves.push(['gift', f.id, other.id, token])
+    if (actions.has('claim'))
+      for (const other of s.house) {
+        if (f !== other && other.traits.length > 1)
+          for (const token of other.traits)
+            if (accepts(t, f, token)) moves.push(['claim', f.id, other.id, token])
+      }
+    if (actions.has('exchange'))
+      for (const out of f.traits)
+        for (const incoming of s.unclaimed) {
+          if (trait(t, out) === trait(t, incoming) || accepts(t, f, incoming))
+            moves.push(['exchange', f.id, out, incoming])
+        }
+    if (actions.has('promote')) for (const other of s.house.slice(1)) moves.push(['promote', f.id, other.id])
     if (actions.has('recover'))
       for (const token of s.unclaimed) if (accepts(t, f, token)) moves.push(['recover', f.id, token])
     if (actions.has('foster') && s.cradle.length && s.house.length < 5) moves.push(['foster', f.id])
@@ -172,7 +213,7 @@ export function distribution(s: State, m: Move): Descent[] {
       b,
       estate.filter((_, i) => i !== lost && !(mask & (1 << i)))
     ),
-    row(null, [estate[lost]!]),
+    ...(lost < 0 ? [] : [row(null, [estate[lost]!])]),
   ]
 }
 export function gain(t: Table, s: State, m: Move) {
@@ -194,7 +235,9 @@ export function gain(t: Table, s: State, m: Move) {
       }
       for (const effect of inherited(t, id)) points += effect.legacy?.(context) ?? 0
     }
-  return points
+  // A transfer earns at most one bonus per two traits, up to two
+  // including any continuation. Physical inheritance carries the score.
+  return t.edition === 3 ? Math.min(points, total + Math.min(2, Math.floor(total / 2))) : points
 }
 function act(f: Figure) {
   f.uses--
@@ -260,6 +303,19 @@ export function play(t: Table, state: State, m: Move): State {
       switch (m[0]) {
         case 'look':
           s.preview = Math.min(f.traits.length, s.cradle.length)
+          break
+        case 'claim':
+          pass(m[3], f.id, 'Dowry')
+          f.traits.push(take(figure(s, m[2]).traits, m[3]))
+          break
+        case 'exchange':
+          pass(m[2], null, 'Exchanged')
+          pass(m[3], f.id, 'Reclaimed')
+          s.unclaimed.push(take(f.traits, m[2]))
+          f.traits.push(take(s.unclaimed, m[3]))
+          break
+        case 'promote':
+          s.house.unshift(take(s.house, figure(s, m[2])))
           break
         case 'gift':
           pass(m[3], m[2], 'Gift')

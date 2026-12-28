@@ -808,3 +808,34 @@ dialog::backdrop {
 .portrait {
   min-width: 0;
 }
+
+.abilities {
+  padding: 0;
+  margin: 2px 0;
+  list-style: none;
+  text-align: left;
+}
+.abilities li {
+  display: grid;
+  grid-template-columns: 76px minmax(0, 1fr);
+  align-items: start;
+  gap: 6px;
+  padding: 8px 0;
+  border-top: 1px solid #d9cbb1;
+  font: 400 14px/1.38 system-ui;
+  color: #38372f;
+}
+.abilities .stamp {
+  font-size: 14px;
+  justify-content: start;
+  gap: 4px;
+}
+.abilities .stamp svg {
+  width: 14px;
+}
+.abilities b {
+  font-family: var(--serif);
+  font-size: 16px;
+  color: #31533a;
+  margin-right: 4px;
+}

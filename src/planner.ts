@@ -8,10 +8,14 @@ import {
   type Move,
   type State,
   overlaps,
+  canRelay,
+  distribution,
+  intact as canPass,
   displaced,
   figure,
   dying,
   gain,
+  inherited,
 } from './game.ts'
 import type { Table } from './cards.ts'
 import { random } from './stock.ts'
@@ -38,6 +42,7 @@ export function plan(t: Table, policy: number | null) {
 // Compare intact and divided successions, including the best next estate
 // the household can actually carry. Never seat a hidden figure in a trial.
 export function choose(t: Table, s: State, r: () => number) {
+  if (t.edition === 3) return succession(t, s, r)
   const moves = legal(t, s)
   if (moves.length === 1) return moves[0]!
   if (s.preview) return moves[Math.floor(r() * moves.length)]!
@@ -112,4 +117,122 @@ export function choose(t: Table, s: State, r: () => number) {
     }
   }
   return winner ?? moves[0]!
+}
+
+// Compare what can actually pass next, including forced deaths. For
+// household actions, measure whether they open an intact route for a
+// large holding. All lookahead ends before the first concealed arrival.
+function succession(t: Table, s: State, r: () => number) {
+  const moves = legal(t, s)
+  if (moves.length === 1) return moves[0]!
+  if (s.preview) return moves[0]!
+  const budget = 10 - s.unclaimed.length
+  const penalty = budget < 3 ? 2.5 : budget < 5 ? 1.35 : 0.8
+  const loss = (state: State, m: Move) =>
+    Number((m[0] === 'split' && m[4] !== -1) || displaced(t, state, m) !== undefined)
+  const offerings: { m: Move; v: number }[] = []
+  const activity: { m: Move; v: number }[] = []
+  const position = (state: State) => {
+    let capacity = 0
+    for (const f of state.house) {
+      const intact = state.house.some((h) => f !== h && h.uses > 0 && canPass(t, f, h))
+      const flexible = f.traits.some((id) =>
+        inherited(t, id).some((c) => c.preserve || c.replacement === 'give')
+      )
+      const recovery = f.traits.some((id) => inherited(t, id).some((c) => c.action === 'recover'))
+
+      capacity = Math.max(
+        capacity,
+        f.traits.length * (intact ? 1.25 : 0.67) + (flexible ? 1.5 : 0) + (recovery ? 0.7 : 0)
+      )
+    }
+    return capacity
+  }
+  const start = position(s)
+  for (const m of moves) {
+    if (m[0] === 'whole' || m[0] === 'split') {
+      const cost = loss(s, m)
+      if (cost >= budget) continue
+      const v = gain(t, s, m) - penalty * cost + (s.house[0]!.id === m[1] ? 0.55 : 0)
+      offerings.push({ m, v: v + 1.1 * (r() - r()) })
+    } else {
+      let v = 0
+      switch (m[0]) {
+        case 'foster':
+          v = s.house.length < 3 ? 5.5 : 1.5
+          break
+        case 'recover':
+          v = budget < 4 ? 8.7 : 5.5
+          break
+        case 'end':
+          v = s.house.length < 3 && s.cradle.length ? 8 : 1
+          break
+        case 'gift':
+        case 'claim':
+        case 'exchange':
+        case 'promote': {
+          const after = play(t, s, m)
+          const delta = position(after) - start
+          v = delta * 1.7 - 1.2
+          if (m[0] === 'promote') {
+            const next = after.house[0]!
+            if (next.uses === 1 && s.bequeathed) v += Math.min(4, next.traits.length)
+          } else if (m[0] === 'exchange' && inherited(t, m[3]).length) v += 0.35
+          break
+        }
+        case 'renounce':
+          v = budget <= 2 ? -20 : position(play(t, s, m)) - start - 2.1
+          break
+        case 'marry':
+        case 'endow':
+        case 'look':
+        case 'unclaimed':
+        case 'choose':
+          continue
+      }
+      activity.push({ m, v: v + 1.3 * (r() - r()) })
+    }
+  }
+  offerings.sort((a, b) => b.v - a.v)
+  activity.sort((a, b) => b.v - a.v)
+  let winner = activity[0]?.m ?? moves[0]!,
+    best = activity[0]?.v ?? -Infinity
+  for (const candidate of offerings.slice(0, 6)) {
+    let x = play(t, s, candidate.m)
+    if (
+      x.bequeathed &&
+      !dying(x) &&
+      x.cradle.length &&
+      t.deck[x.cradle[0]!] &&
+      !x.house.some((f) => canRelay(t, x, f))
+    )
+      x = play(t, x, ['end'])
+    let next = 0
+    if (x.house.length >= 2)
+      for (const m of legal(t, x)) {
+        if (m[0] !== 'whole' && m[0] !== 'split') continue
+        const cost = loss(x, m)
+        if (cost + x.unclaimed.length < 10) next = Math.max(next, gain(t, x, m) - cost * penalty)
+      }
+    // Prefer passing intact and preserving the ability to pass on again.
+    const rights = distribution(s, candidate.m).reduce((best, row) => {
+      if (row.to === null) return best
+      const recipient = figure(x, row.to)
+      const carries = recipient.traits.some((id) =>
+        inherited(t, id).some((c) => c.replacement === 'give' || c.preserve)
+      )
+      return Math.max(best, carries ? recipient.traits.length : 0)
+    }, 0)
+    const v =
+      candidate.v +
+      rights * 0.28 +
+      0.76 * next +
+      (position(x) - start) * 0.23 -
+      (x.house.length < 2 && x.cradle.length ? 6 : 0)
+    if (v > best) {
+      best = v
+      winner = candidate.m
+    }
+  }
+  return winner
 }

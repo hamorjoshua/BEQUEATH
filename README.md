@@ -1,8 +1,8 @@
 # Bequeath
 
-Pass an estate down one line or divide it between two heirs. Keep a whole inheritance of at least two traits together and pass it intact again for 3 extra renown. One matching trait is allowed on a whole transfer. The heir’s old copy and its ability go unclaimed. The heir card shows that cost before you commit.
+Pass an estate intact or divide it between two heirs. Each trait passed earns one renown. An ability travels with its trait. A single slip might let its next owner pass again this turn, make a division without loss, or keep a large estate together despite a duplicate.
 
-Tap a figure to compare heirs. **Divide** previews the two shares side by side. **Family tree** follows a single trait through successive hands. Select a portrait to see who passed traits to that person and where the estate went. Reach the target before ten traits go unclaimed.
+Tap a figure to read each inscription beside its trait. Inspect each heir’s cost before passing intact, or use **Divide** to compare both shares. Open **Family tree** to trace a slip through successive hands. Reach the target before ten traits go unclaimed.
 
 ## Play
 
@@ -10,7 +10,7 @@ A new game draws from **192 verified shuffles**. Every card carries text. Choose
 
 **New run** draws three different shuffles. Pick one of three extra abilities after each of the first two wins. The ability follows its named figure onto the marked trait in subsequent deals alongside the usual print. Rank rises by two per stage, capped at 8. A loss ends the run.
 
-**Practice** retains the original eight fixed puzzles, optional inscriptions and full undo. Existing ranked saves show **First edition** and keep their original cards, rules and targets. Start a new deal or run to play the revised edition. A single deal, a run, a practice puzzle and a legacy run each have their own local save.
+**Practice** retains the original eight fixed puzzles, optional inscriptions and full undo. Existing saves marked **First edition** or **Second edition** keep their cards, rules, rewards and targets. A new ranked deal or run uses the third edition. A single deal, a run, a practice puzzle and a legacy run each have their own local save.
 
 See [design and balance tests](DESIGN.md) for the rules, measurements and limitations.
 
@@ -33,7 +33,7 @@ Anything merged into `main` is tested, built and published at <https://hamorjosh
 ## Maintenance
 
 - `src/cards.ts` defines the abilities. `src/stock.ts` fixes the print run and shuffling algorithm. `src/deals.ts` supplies the original templates and studies.
-- `src/planner.ts` makes decisions on visible information. `scripts/rank.ts` generates `src/catalogue.ts` offline. The first edition uses `src/previous.ts` and `src/original.ts`. Keep previous print runs and catalogue indices stable when extending the card pool so old saves replay correctly.
+- `src/planner.ts` makes decisions on visible information. `scripts/rank.ts` generates `src/catalogue.ts` offline. The first edition uses `src/previous.ts` and `src/original.ts`. The second catalogue lives in `src/second.ts`. Both use the archived card text. Keep previous print runs and catalogue indices stable when extending the card pool so old saves replay correctly.
 - `src/session.ts` deals cards, offers rewards and validates saves. `src/game.ts` lists and applies legal moves.
 - `src/main.ts` handles play, guides, saves and menus. The table and card movement live in `src/view.ts`, `src/pieces.ts`, `src/style.css` and `src/motion.ts`.
 - The [shared frame](src/frame/README.md) handles installation, updates, safe areas and offline assets. The game keeps its own saves under `bequeath:v1:` on the shared origin.
