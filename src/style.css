@@ -553,59 +553,130 @@ dialog::backdrop {
 .zone .person .portrait {
   background: #fcf7eaa6;
 }
-.branch {
-  display: grid;
-  grid-template-columns: 25% minmax(0, 1fr);
-  gap: 28px;
-  align-items: center;
-  margin-block: 14px;
+
+.tree-link {
+  color: var(--leaf);
+  border: 1px solid #b7a482;
+  font: 600 16px var(--serif);
+  background: #fffbef;
+  padding: 6px 10px;
+  border-radius: 19px;
 }
-.ancestor {
-  display: grid;
-  justify-items: center;
-  position: relative;
+.sacrifice {
+  background: #fff0d8;
+  color: #843827;
+  font: 600 13px/1.35 system-ui;
+  padding: 6px;
+  border-radius: 5px;
 }
-.ancestor b {
-  font-family: var(--serif);
-  font-size: 17px;
-  margin-top: 4px;
-}
-.ancestor::after {
-  content: '';
-  position: absolute;
-  left: 100%;
-  width: 15px;
-  top: 50%;
-  border-top: 1px solid var(--branch);
-}
-.descendants {
-  border-left: 1px solid var(--branch);
-  margin-left: -14px;
+.genealogy {
   display: grid;
   gap: 9px;
-  padding-left: 14px;
-  position: relative;
+  text-align: center;
 }
-.edge {
-  position: relative;
-  background: var(--ivory);
-  border: 1px solid #d6c7aa;
-  border-radius: 8px;
-  padding: 7px;
+.genealogy .eyebrow {
+  color: var(--leaf);
+  margin-top: 6px;
 }
-.edge::before {
+.path,
+.roster,
+.slips,
+.kinsfolk {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+}
+.path {
+  flex-direction: column;
+  gap: 0;
+}
+.descent {
+  position: relative;
+  width: 100%;
+  padding: 4px 0;
+  text-align: left;
+}
+.descent:before {
   content: '';
   position: absolute;
-  top: 50%;
-  right: 100%;
-  width: 15px;
-  border-top: 1px solid var(--branch);
+  left: 50%;
+  inset-block: 0;
+  border-left: 2px solid var(--branch);
 }
-.edge > b {
-  display: block;
+.descent:after {
+  content: '';
+  position: absolute;
+  left: calc(50% - 3px);
+  bottom: 1px;
+  width: 6px;
+  height: 6px;
+  border: solid var(--branch);
+  border-width: 0 2px 2px 0;
+  transform: rotate(45deg);
+}
+.descent .minor {
+  margin-left: calc(50% + 10px);
+  color: #73501e;
+}
+.relative,
+.unowned {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-width: 0;
   color: var(--leaf);
   font: 600 16px var(--serif);
-  margin-bottom: 3px;
+  background: var(--ivory);
+  border: 1px solid #d6c7aa;
+  border-radius: 24px;
+  padding: 4px 9px;
+}
+.relative .cameo {
+  width: 26px;
+  height: 26px;
+}
+.path .relative,
+.path .unowned {
+  min-width: 130px;
+}
+.relative.current {
+  background: var(--leaf);
+  color: var(--ivory);
+  border-color: var(--leaf);
+}
+.relative.current .cameo {
+  outline-color: var(--ivory);
+}
+.unowned {
+  color: #924331;
+}
+.slip {
+  padding: 3px 5px;
+  background: var(--ivory);
+  border: 1px solid #d6c7aa;
+  display: grid;
+  gap: 2px;
+  justify-items: center;
+}
+.slip.following {
+  outline: 2px solid var(--leaf);
+  background: #eaf3df;
+}
+.edge {
+  flex: 1 0 120px;
+  display: grid;
+  gap: 5px;
+  justify-items: center;
+  background: var(--ivory);
+  border-top: 2px solid var(--branch);
+  padding: 7px;
+  min-width: 0;
+}
+.edge .tokens {
+  justify-content: center;
 }
 .dock > .row > .minor {
   flex: 1;

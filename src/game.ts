@@ -16,6 +16,10 @@ export interface State {
   cradle: number[]
   unclaimed: number[]
   lineage: Descent[]
+  // The path of a specific slip includes every change of hands, even
+  // across a marriage, a gift, displacement and subsequent reclamation.
+  passage: { token: number; to: number | null; via: string; turn: number }[]
+
   finished: number[]
   renown: number
   turn: number
@@ -35,6 +39,7 @@ export function initial(t: Table): State {
     cradle: t.deck.slice(4).map((c) => c.id),
     unclaimed: [],
     lineage: [],
+    passage: [],
     finished: [],
     renown: 0,
     turn: 1,
@@ -55,11 +60,33 @@ export const figure = (s: State, id: number) => s.house.find((f) => f.id === id)
 export const dying = (s: State) => s.house.find((f) => !f.uses)
 const accepts = (t: Table, f: Figure, id: number) =>
   !f.traits.some((token) => trait(t, token) === trait(t, id))
+// A whole inheritance can replace one matching token already held by the
+// heir. The estate stays intact, including the rights on the incoming token.
+export function overlaps(t: Table, donor: Figure, heir: Figure) {
+  return heir.traits.filter((token) => !accepts(t, donor, token))
+}
+export function displaced(t: Table, s: State, m: Move) {
+  if (!t.revised || m[0] !== 'whole') return undefined
+  return overlaps(t, figure(s, m[1]), figure(s, m[2]))[0]
+}
+export function continuity(t: Table, s: State, m: Move) {
+  if (!t.revised || m[0] !== 'whole') return 0
+  const f = figure(s, m[1])
+  return s.lineage.some(
+    (row) =>
+      row.to === f.id &&
+      row.traits.length >= 2 &&
+      row.traits.every((id) => f.traits.includes(id)) &&
+      s.lineage.filter((a) => a.from === row.from).length === 1
+  )
+    ? 3
+    : 0
+}
 function estates(t: Table, s: State, donor: Figure, moves: Move[]) {
   const heirs = s.house.filter((f) => f !== donor && f.uses > 0)
   const count = moves.length
   for (const h of heirs)
-    if (donor.traits.every((token) => accepts(t, h, token))) moves.push(['whole', donor.id, h.id])
+    if (overlaps(t, donor, h).length <= (t.revised ? 1 : 0)) moves.push(['whole', donor.id, h.id])
   // Each bit corresponds to a position in the estate. At most ten traits
   // can coexist. Only branch over traits that either heir could accept.
   if (donor.traits.length >= 3)
@@ -151,7 +178,8 @@ export function distribution(s: State, m: Move): Descent[] {
 export function gain(t: Table, s: State, m: Move) {
   const parts = distribution(s, m).filter((row) => row.to !== null)
   const total = parts.reduce((n, row) => n + row.traits.length, 0)
-  let points = total
+  let points = total + continuity(t, s, m)
+  const eldest = s.house.find((f) => f.id !== m[1] && f.uses > 0)?.id
   for (const row of parts)
     for (const id of row.traits) {
       const context = {
@@ -161,6 +189,8 @@ export function gain(t: Table, s: State, m: Move) {
         inherited: Math.floor(id / 2) !== row.from,
         share: row.traits.length,
         uses: figure(s, row.to!).uses,
+        donorUses: figure(s, row.from).uses,
+        eldest: row.to === eldest,
       }
       for (const effect of inherited(t, id)) points += effect.legacy?.(context) ?? 0
     }
@@ -176,7 +206,17 @@ function raise(t: Table, s: State) {
 // Complete the current action before checking for a forced succession.
 // Household order breaks ties when both spouses spend their last use.
 export function play(t: Table, state: State, m: Move): State {
-  const s = structuredClone(state)
+  const s: State = {
+    ...state,
+    house: state.house.map((f) => ({ ...f, traits: [...f.traits] })),
+    cradle: [...state.cradle],
+    finished: [...state.finished],
+    unclaimed: [...state.unclaimed],
+    lineage: [...state.lineage],
+    passage: [...state.passage],
+  }
+  const pass = (token: number, to: number | null, via: string) =>
+    s.passage.push({ token, to, via, turn: s.turn })
   switch (m[0]) {
     case 'end':
       s.aging = true
@@ -193,8 +233,15 @@ export function play(t: Table, state: State, m: Move): State {
       if (f.uses > 0) s.bequeathed = true
       s.renown += gain(t, s, m)
 
+      const token = displaced(t, s, m)
+      if (m[0] === 'whole' && token !== undefined) {
+        s.unclaimed.push(take(figure(s, m[2]).traits, token))
+        pass(token, null, 'Replaced')
+      }
       for (const part of distribution(s, m)) {
         s.lineage.push(part)
+        for (const id of part.traits)
+          pass(id, part.to, part.to === null ? 'Lost' : m[0] === 'whole' ? 'Intact' : 'Divided')
         if (part.to === null) s.unclaimed.push(...part.traits)
         else figure(s, part.to).traits.push(...part.traits)
       }
@@ -202,6 +249,7 @@ export function play(t: Table, state: State, m: Move): State {
       break
     }
     case 'renounce':
+      pass(m[2], null, 'Renounced')
       s.unclaimed.push(take(figure(s, m[1]).traits, m[2]))
       s.renown--
       s.renounced = true
@@ -214,9 +262,11 @@ export function play(t: Table, state: State, m: Move): State {
           s.preview = Math.min(f.traits.length, s.cradle.length)
           break
         case 'gift':
+          pass(m[3], m[2], 'Gift')
           figure(s, m[2]).traits.push(take(f.traits, m[3]))
           break
         case 'recover':
+          pass(m[2], m[1], 'Reclaimed')
           f.traits.push(take(s.unclaimed, m[2]))
           break
         case 'foster':
@@ -227,6 +277,8 @@ export function play(t: Table, state: State, m: Move): State {
           break
         case 'marry': {
           const spouse = figure(s, m[2])
+          pass(m[3], spouse.id, 'Marriage')
+          pass(m[4], f.id, 'Marriage')
           act(spouse)
           s.married = true
           f.traits.push(take(spouse.traits, m[4]))

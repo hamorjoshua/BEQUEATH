@@ -1,4 +1,14 @@
-import { dying, figure, gain, distribution, type Figure, type State, type Move } from './game.ts'
+import {
+  continuity,
+  displaced,
+  dying,
+  figure,
+  gain,
+  distribution,
+  type Figure,
+  type State,
+  type Move,
+} from './game.ts'
 import { names, trait, effects, type Table } from './cards.ts'
 import { choose, commit, label, two, stamp, zone, hint, tag, row, type Scene } from './pieces.ts'
 export const title = 'Bequeath'
@@ -28,8 +38,18 @@ export function explain(t: Table, s: State, m: Move): string {
     return trait(t, id) + (abilities.length ? ' (' + abilities.join(' + ') + ')' : '')
   }
   switch (m[0]) {
-    case 'whole':
-      return person(m[1]) + ' passes everything to ' + person(m[2]) + ' (+' + gain(t, s, m) + ')'
+    case 'whole': {
+      const loss = displaced(t, s, m)
+      return (
+        person(m[1]) +
+        ' passes everything to ' +
+        person(m[2]) +
+        ' (+' +
+        gain(t, s, m) +
+        ')' +
+        (loss === undefined ? '' : '. ' + person(m[2]) + ' surrenders ' + name(loss))
+      )
+    }
     case 'split': {
       const [, id, left, right, lost, mask] = m
       const estate = figure(s, id).traits
@@ -85,7 +105,16 @@ export function rewardLabel(t: Table, id: number) {
 export function rules(t: Table) {
   return [
     'Tap a household member to see eligible heirs. Tap a highlighted heir for a whole transfer. Divide shows the estate and both heirs together. Each trait remembers who carried it.',
-    ...classic.slice(0, 6),
+    ...classic.slice(0, 2),
+    ...(t.revised
+      ? [
+          'A single heir may have one trait in common. Their old copy, including any inscription, goes unclaimed. The incoming slip replaces it. Two matches block an intact inheritance.',
+          'Each trait passed earns 1 renown. Passing a whole estate earns 3 more if the donor still holds an entire estate of two or more slips inherited intact. This bonus applies once per transfer.',
+          'To divide three or more traits, lose one and share the rest between two heirs. Give each at least one. No duplicates. If no transfer is legal, the estate goes unclaimed.',
+        ]
+      : [classic[2]!]),
+    'Open Family tree to follow a person or a single trait through successive heirs. Select a name to see their other branches.',
+    ...classic.slice(3, 6),
     'The eldest loses a use when the turn ends. Settle any death, fill one seat and refresh actions.' +
       (t.live ? '' : ' Try passing Alder to Coral in Study 01.'),
   ]
@@ -140,32 +169,83 @@ function member(t: Table, f: Figure, eldest: boolean) {
     '</span>'
   )
 }
-function family(t: Table, s: State) {
-  if (!s.lineage.length) return hint('A branch appears here after the first inheritance.')
-  return s.finished
-    .slice()
-    .reverse()
-    .map((id) => {
-      const lines = s.lineage.filter((row) => row.from === id)
-      const first = lines[0]!
-      return (
-        '<div class="branch"><div class="ancestor">' +
-        cameo(id, true) +
-        '<b>' +
-        person(id) +
-        '</b>' +
-        hint('Turn ' + first.turn) +
-        '</div><div class="descendants">' +
-        lines
-          .map((row) => {
-            const heir = row.to === null ? 'Unclaimed' : person(row.to)
-            return '<div class="edge"><b>' + heir + '</b>' + tokens(t, row.traits) + '</div>'
-          })
-          .join('') +
-        '</div></div>'
+// Follow one physical token, never just a color or an emblem. Two identical
+// emblems can take different routes through a divided household.
+function tree(t: Table, s: State, focus: number, selected?: number) {
+  const home = [...s.finished, ...s.house.map((f) => f.id)]
+  const link = (id: number | null, cls = 'relative', slip?: number) =>
+    id === null
+      ? '<span class="unowned">Unclaimed</span>'
+      : choose(
+          'tree:' + id + (slip === undefined ? '' : ':' + slip),
+          cameo(id) + '<b>' + person(id) + '</b>',
+          cls
+        )
+  const incoming = s.lineage.filter((edge) => edge.to === focus)
+  const outgoing = s.lineage.filter((edge) => edge.from === focus)
+  const slips = [
+    ...new Set(
+      [...incoming, ...outgoing]
+        .flatMap((edge) => edge.traits)
+        .concat(
+          s.house.find((f) => f.id === focus)?.traits ?? [],
+          [2 * focus, 2 * focus + 1],
+          s.passage.filter((p) => p.to === focus).map((p) => p.token)
+        )
+    ),
+  ]
+  const path = (id: number) => s.passage.filter((p) => p.token === id)
+  const active =
+    selected !== undefined && slips.includes(selected)
+      ? selected
+      : slips.sort((a, b) => path(b).length - path(a).length)[0]!
+  const route = path(active)
+  const node = (id: number | null) => link(id, 'relative' + (id === focus ? ' current' : ''), active)
+  const thread =
+    '<div class="path">' +
+    node(Math.floor(active / 2)) +
+    route
+      .map((step) => '<div class="descent">' + hint(step.via + ' · T' + step.turn) + '</div>' + node(step.to))
+      .join('') +
+    '</div>'
+  const pick = (id: number) =>
+    choose(
+      'tree:' + focus + ':' + id,
+      token(t, id) + hint('From ' + person(Math.floor(id / 2))),
+      active === id ? 'slip following' : 'slip'
+    )
+  const branch = (edges: State['lineage'], inbound: boolean) =>
+    edges
+      .map(
+        (edge) =>
+          '<div class="edge">' +
+          link(inbound ? edge.from : edge.to) +
+          hint('Turn ' + edge.turn) +
+          tokens(t, edge.traits) +
+          '</div>'
       )
-    })
-    .join('')
+      .join('')
+  return {
+    title: person(focus) + '’s family',
+    content:
+      '<div class="genealogy">' +
+      row(tag('Line of descent'), token(t, active)) +
+      thread +
+      hint('Trace a trait from its original owner. Tap a portrait to follow another branch.') +
+      '<div class="slips">' +
+      slips.map(pick).join('') +
+      '</div>' +
+      (incoming.length
+        ? tag('Inherited from') + '<div class="kinsfolk">' + branch(incoming, true) + '</div>'
+        : '') +
+      (outgoing.length
+        ? tag('Passed to') + '<div class="kinsfolk">' + branch(outgoing, false) + '</div>'
+        : '') +
+      tag('Family tree · ' + s.finished.length + ' estates') +
+      '<div class="roster">' +
+      home.map((id) => node(id)).join('') +
+      '</div></div>',
+  }
 }
 type Split = Extract<Move, ['split', ...number[]]>
 const splitKey = (m: Split) => 'divide:' + m.slice(1).join(':')
@@ -263,13 +343,32 @@ export function scene(t: Table, s: State, moves: Move[], selection: string): Sce
       const html = member(t, f, f === s.house[0])
       const gift = relevant.find((m) => m[0] === 'whole' && m[2] === f.id)
       const cls = 'person ' + (f === donor ? 'chosen ' : '') + (!f.uses ? 'dying ' : '')
-      if (gift)
+      if (gift) {
+        const loss = displaced(t, s, gift)
+        const price =
+          loss === undefined
+            ? ''
+            : '<span class="sacrifice">Give up ' +
+              trait(t, loss) +
+              ' ' +
+              printed(t, loss).join(' + ') +
+              ' · ' +
+              (s.unclaimed.length === 9
+                ? '10 / 10 · Lose the house'
+                : s.unclaimed.length + 1 + ' / 10 lost') +
+              '</span>'
         return commit(
           moves,
           gift,
-          html + '<em>Inherit all · +' + gain(t, s, gift) + '</em>',
+          html +
+            '<em>Inherit all · +' +
+            gain(t, s, gift) +
+            (continuity(t, s, gift) ? hint('Includes +3 intact') : '') +
+            '</em>' +
+            price,
           cls + ' eligible'
         )
+      }
       if ((forced && forced !== f) || s.preview) return '<div class="' + cls + '">' + html + '</div>'
       return choose(f === donor ? '' : 'person:' + f.id, html, cls)
     })
@@ -285,7 +384,14 @@ export function scene(t: Table, s: State, moves: Move[], selection: string): Sce
         .join('')
   const house =
     '<div class="tree-top">' +
-    tag('Household · ' + s.house.length + ' of 5') +
+    row(
+      tag('Household · ' + s.house.length + ' of 5'),
+      choose(
+        'tree:' + (s.finished.at(-1) ?? s.house[0]!.id),
+        'Family tree · ' + s.finished.length,
+        'tree-link'
+      )
+    ) +
     '<h2>' +
     (s.preview
       ? 'Choose the next arrival'
@@ -301,7 +407,17 @@ export function scene(t: Table, s: State, moves: Move[], selection: string): Sce
     '<div class="canopy">' + upcoming + '</div>',
     hint(s.cradle.length + ' waiting')
   )
-  const lineage = zone('Family record', family(t, s), hint(s.finished.length + ' estates'))
+  const lineage = s.finished.length
+    ? zone(
+        'Family tree',
+        '<div class="roster">' +
+          s.finished
+            .map((id) => choose('tree:' + id, cameo(id, true) + '<b>' + person(id) + '</b>', 'relative'))
+            .join('') +
+          '</div>',
+        hint('Tap to trace')
+      )
+    : ''
   const lost = s.unclaimed.length
     ? zone('Unclaimed', tokens(t, s.unclaimed, true), hint(s.unclaimed.length + ' of 10'))
     : ''
@@ -312,6 +428,8 @@ export function scene(t: Table, s: State, moves: Move[], selection: string): Sce
     lineage +
     lost +
     '</div></div>'
+  if (action === 'tree')
+    return { body, sheet: tree(t, s, Number(x), y === undefined ? undefined : Number(y)) }
   if (!moves.length || s.preview) return { body }
   if (action === 'divide') return { body, sheet: panel(t, s, moves, selection) }
   if (action === 'waiting') {
@@ -331,7 +449,7 @@ export function scene(t: Table, s: State, moves: Move[], selection: string): Sce
   const endButton = end ? commit(moves, end, explain(t, s, end), 'secondary') : ''
   if (!donor) return { body, dock: row(hint('Tap a figure to pass an estate or spend a use.'), endButton) }
   const caption = row(
-    '<b>' + person(donor.id) + ' · ' + donor.uses + ' left</b>',
+    choose('tree:' + donor.id, person(donor.id) + ' · Family tree', 'tree-link'),
     forced ? hint('Estate due') : choose('', 'Close', 'link-btn')
   )
   const inherited = donor.traits.flatMap((i) => printed(t, i).map((p) => '<b>' + p + '</b> · ' + effects[p]))

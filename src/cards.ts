@@ -9,6 +9,8 @@ type Transfer = {
   inherited: boolean
   share: number
   uses: number
+  donorUses: number
+  eldest: boolean
 }
 export type Clause = {
   text: string
@@ -32,6 +34,12 @@ export const book = {
   },
   Vigil: { text: '+3 if the heir has one use left.', legacy: (c) => (c.uses === 1 ? 3 : 0) },
   Covenant: { text: '+2 in a split with an unequal division.', legacy: (c) => (!c.whole && !c.even ? 2 : 0) },
+  Birthright: {
+    text: '+6 when the heir has more uses left than the donor.',
+    legacy: (c) => (c.uses > c.donorUses ? 6 : 0),
+  },
+  Seniority: { text: '+6 to the oldest other figure with a use left.', legacy: (c) => (c.eldest ? 6 : 0) },
+  Portion: { text: '+5 when this heir receives exactly two traits.', legacy: (c) => (c.share === 2 ? 5 : 0) },
 } satisfies Record<string, Clause>
 
 export type Power = keyof typeof book
@@ -68,7 +76,7 @@ export type Card = {
   extra?: Power[]
   carrier: 0 | 1
 }
-export type Table = { live?: boolean; deck: Card[]; target: number }
+export type Table = { live?: boolean; revised?: boolean; deck: Card[]; target: number }
 export const names = [
   'Alder',
   'Briar',
