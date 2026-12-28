@@ -1,9 +1,9 @@
-import { dying, figure, gain, type Figure, type State, type Move } from './game.ts'
-import { names, ability, trait, type Table } from './cards.ts'
-import { label, two, stamp, flex, section, intro, hint, tag, tiny, type Menu } from './pieces.ts'
+import { dying, figure, gain, distribution, type Figure, type State, type Move } from './game.ts'
+import { names, trait, effects, type Table } from './cards.ts'
+import { choose, commit, label, two, stamp, zone, hint, tag, row, type Scene } from './pieces.ts'
 export const title = 'Bequeath'
 export const units = 'Renown'
-export const help = [
+const classic = [
   'Earn the target by passing traits. You lose at ten unclaimed traits, even if you also reach the target. You also lose below target if fewer than two figures remain in the house and cradle together.',
   'You may have one living figure pass its estate early each turn. A figure at zero uses must pass immediately. Resolve ties oldest first. Only seated figures with uses left can inherit.',
   'Pass the entire estate to one heir sharing no traits, or divide three or more traits. Abandon one and give the rest to two heirs, at least one each. Never duplicate a trait. Earn 1 per trait passed. Without a legal transfer the estate goes unclaimed.',
@@ -22,37 +22,11 @@ export function ending(_t: Table, s: State) {
   return s.finished.length + ' estates settled. ' + s.unclaimed.length + ' traits went unclaimed.'
 }
 const person = (id: number) => names[id]!
-function token(t: Table, id: number) {
-  const power = ability(t, id)
-  return '<span class="token">' + stamp(trait(t, id)) + (power ? '<b>' + power + '</b>' : '') + '</span>'
-}
-function traits(t: Table, f: Figure) {
-  return '<span class="tokens">' + f.traits.map((id) => token(t, id)).join('') + '</span>'
-}
-function portrait(t: Table, s: State, f: Figure) {
-  const age =
-    f.uses === 0
-      ? 'Must pass'
-      : (f.acted ? 'Acted' : '') +
-        (f.acted && f === s.house[0] ? ' · ' : '') +
-        (f === s.house[0] ? 'Eldest' : '')
-  return (
-    '<div class="person ' +
-    (f === s.house[0] ? 'oldest' : '') +
-    '">' +
-    flex('<strong>' + person(f.id) + '</strong>', hint(age)) +
-    traits(t, f) +
-    flex(
-      '<span class="pips">' +
-        Array.from({ length: Math.min(f.uses, 6) }, () => '<i></i>').join('') +
-        '</span>',
-      hint(f.uses + ' use' + (f.uses === 1 ? '' : 's'))
-    ) +
-    '</div>'
-  )
-}
 export function explain(t: Table, s: State, m: Move): string {
-  const name = (id: number) => trait(t, id) + (ability(t, id) ? ' (' + ability(t, id) + ')' : '')
+  const name = (id: number) => {
+    const abilities = printed(t, id)
+    return trait(t, id) + (abilities.length ? ' (' + abilities.join(' + ') + ')' : '')
+  }
   switch (m[0]) {
     case 'whole':
       return person(m[1]) + ' passes everything to ' + person(m[2]) + ' (+' + gain(t, s, m) + ')'
@@ -105,140 +79,304 @@ export function explain(t: Table, s: State, m: Move): string {
       return person(m[1]) + ' gives ' + person(m[2]) + ' one use'
   }
 }
-function arrival(t: Table, id: number) {
-  const c = t.deck[id]!
-  return flex(
-    '<b>' + person(id) + '</b>',
-    '<div>' + tiny(c) + (c.power ? hint('on ' + (c.carrier ? c.emblem : c.color)) : '') + '</div>'
-  )
+export function rewardLabel(t: Table, id: number) {
+  return names[id] + ' · ' + trait(t, 2 * id + t.deck[id]!.carrier)
 }
-export function board(t: Table, s: State) {
+export function rules(t: Table) {
+  return [
+    'Tap a household member to see eligible heirs. Tap a highlighted heir for a whole transfer. Divide shows the estate and both heirs together. Each trait remembers who carried it.',
+    ...classic.slice(0, 6),
+    'The eldest loses a use when the turn ends. Settle any death, fill one seat and refresh actions.' +
+      (t.live ? '' : ' Try passing Alder to Coral in Study 01.'),
+  ]
+}
+function cameo(id: number, track = false) {
+  const hair = [
+    'M15 21Q5 0 25 5Q35 1 37 17L32 14L28 19L23 16L17 28Z',
+    'M10 23Q10 2 25 4Q39 4 36 17L23 13L22 23L17 32Q3 31 10 23',
+    'M14 19Q6 16 10 10Q9 3 18 5Q24 0 30 5Q42 4 37 15L33 13Q21 18 21 25L16 27Z',
+    'M12 14Q25 -1 38 14L36 17L31 13L27 12Q19 14 19 26L13 29Z',
+  ]
   return (
-    section(
-      'Cradle',
-      s.cradle
-        .slice(0, 2)
-        .map((id) => arrival(t, id))
-        .join('') || hint('Empty'),
-      s.cradle.length + ' waiting'
+    '<svg ' +
+    (track ? 'data-piece="p' + id + '" ' : '') +
+    'class="cameo shade' +
+    (id % 4) +
+    '" viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="23" fill="currentColor"/><g fill="var(--ivory)" transform="' +
+    (id % 3 === 1 ? 'translate(48 0) scale(-1 1)' : '') +
+    '"><path d="M6 42L17 35L18 29Q8 17 17 11Q32 3 34 19L38 25L34 26L33 32Q31 35 27 34L28 37L41 43Q25 51 6 42Z"/><path d="' +
+    hair[id % 4] +
+    '" fill="var(--ivory)"/><path d="M29 20L33 19L31 21ZM17 35L28 39L22 42Z" fill="currentColor"/></g></svg>'
+  )
+}
+function printed(t: Table, id: number) {
+  const c = t.deck[Math.floor(id / 2)]!
+  return id % 2 === c.carrier ? [c.power, ...(c.extra ?? [])].filter((p) => p !== null) : []
+}
+function token(t: Table, id: number, track = false) {
+  const text = printed(t, id).join(' + ')
+  return (
+    '<span class="token" ' +
+    (track ? 'data-piece="t' + id + '"' : '') +
+    '>' +
+    stamp(trait(t, id)) +
+    (text ? '<b>' + text + '</b>' : '') +
+    '</span>'
+  )
+}
+function tokens(t: Table, ids: number[], track = false) {
+  return '<span class="tokens">' + ids.map((id) => token(t, id, track)).join('') + '</span>'
+}
+function member(t: Table, f: Figure, eldest: boolean) {
+  return (
+    '<span class="portrait" data-seat="' +
+    f.id +
+    '">' +
+    row(cameo(f.id, true), '<strong>' + person(f.id) + '</strong>') +
+    hint(
+      !f.uses ? 'Must pass now' : (eldest ? 'Eldest · ' : '') + f.uses + ' left' + (f.acted ? ' · Acted' : '')
     ) +
-    (s.unclaimed.length
-      ? section(
-          'Unclaimed',
-          '<div class="tokens">' + s.unclaimed.map((id) => token(t, id)).join('') + '</div>',
-          s.unclaimed.length + ' of 10'
-        )
-      : '') +
-    (s.finished.length ? section('Estates settled', hint(s.finished.map(person).join(' · '))) : '')
+    tokens(t, f.traits, true) +
+    '</span>'
   )
 }
-export function context(t: Table, s: State) {
-  return '<div class="house">' + s.house.map((f) => portrait(t, s, f)).join('') + '</div>'
+function family(t: Table, s: State) {
+  if (!s.lineage.length) return hint('A branch appears here after the first inheritance.')
+  return s.finished
+    .slice()
+    .reverse()
+    .map((id) => {
+      const lines = s.lineage.filter((row) => row.from === id)
+      const first = lines[0]!
+      return (
+        '<div class="branch"><div class="ancestor">' +
+        cameo(id, true) +
+        '<b>' +
+        person(id) +
+        '</b>' +
+        hint('Turn ' + first.turn) +
+        '</div><div class="descendants">' +
+        lines
+          .map((row) => {
+            const heir = row.to === null ? 'Unclaimed' : person(row.to)
+            return '<div class="edge"><b>' + heir + '</b>' + tokens(t, row.traits) + '</div>'
+          })
+          .join('') +
+        '</div></div>'
+      )
+    })
+    .join('')
 }
-const actions = {
-  whole: 'Pass intact',
-  split: 'Divide',
-  unclaimed: 'Leave unclaimed',
-  look: 'Look ahead',
-  marry: 'Marry',
-  renounce: 'Renounce',
-  gift: 'Gift',
-  recover: 'Reclaim',
-  foster: 'Foster',
-  endow: 'Endow',
-} as const
-function refine(t: Table, s: State, menu: Menu) {
-  const list = menu.choices,
-    first = list[0]!
-  if (first[0] === 'choose' || first[0] === 'end') return ''
-  const who = (id: number) => '<b>' + person(id) + '</b>' + traits(t, figure(s, id))
-  const step = menu.branch(list, 'Choose a figure', (m) => m[1]!, who)
-  const caption = intro(
-    actions[first[0]],
-    step ? 'Only eligible figures are shown.' : 'Choose the transfer or action to complete it.'
+type Split = Extract<Move, ['split', ...number[]]>
+const splitKey = (m: Split) => 'divide:' + m.slice(1).join(':')
+function panel(t: Table, s: State, moves: Move[], selection: string) {
+  const [, donor, left, right, lost, mask] = selection.split(':').map(Number)
+  const choices = moves.filter(
+    (m): m is Split => m[0] === 'split' && m[1] === donor && m[2] === left && m[3] === right
   )
-  if (step) return caption + step
-  if (list.length > 4) {
-    const donor = figure(s, first[1])
-    if (first[0] === 'split') {
-      const lose = menu.branch(
-        list,
-        'Which trait goes unclaimed?',
-        (m) => m[4]!,
-        (i) => token(t, donor.traits[i]!)
+  const index = choices.findIndex((m) => m[4] === lost && m[5] === mask)
+  const choice = choices[index]!
+  const estate = figure(s, choice[1])
+  const parts = distribution(s, choice)
+  const plans = parts
+    .slice(0, 2)
+    .map((part) => {
+      const heir = figure(s, part.to!)
+      return (
+        '<div class="projected">' +
+        row(cameo(heir.id), '<b>' + person(heir.id) + '</b>') +
+        hint(heir.uses + ' uses · Now') +
+        tokens(t, heir.traits) +
+        hint('Gains ' + part.traits.length) +
+        tokens(t, part.traits) +
+        '</div>'
       )
-      if (lose) return caption + lose
-    }
-    if (['whole', 'split', 'marry', 'gift', 'endow'].includes(first[0])) {
-      const pick = menu.branch(
-        list,
-        first[0] === 'split' ? 'First heir in house order' : 'Choose the other figure',
-        (m) => m[2]!,
-        who
-      )
-      if (pick) return caption + pick
-    }
-    if (first[0] === 'split') {
-      const next = menu.branch(list, 'Second heir', (m) => m[3]!, who)
-      if (next) return caption + next
-      // Branch on one flexible trait at a time instead of listing hundreds of partitions.
-      for (const [i, id] of donor.traits.entries()) {
-        const give = menu.branch(
-          list,
-          'Who inherits ' + trait(t, id) + '?',
-          (m) => (m[5]! & (1 << i) ? m[2]! : m[3]!),
-          who
+    })
+    .join('')
+  const owner = (m: Split, i: number) => (i === m[4] ? 0 : m[5] & (1 << i) ? 1 : 2)
+  const edit = estate.traits
+    .map((tokenId, i) => {
+      const opts = [1, 0, 2]
+        .map((to) => {
+          const current = owner(choice, i) === to
+          // Keep other placements fixed when possible. If changing the lost slip or
+          // moving an heir's last trait, show the closest complete legal allocation.
+          let best: Split | undefined,
+            edits = Infinity
+          for (const other of choices) {
+            if (owner(other, i) !== to) continue
+            const cost = estate.traits.reduce(
+              (v, _, k) => v + Number(owner(other, k) !== owner(choice, k)),
+              0
+            )
+            if (cost < edits) {
+              best = other
+              edits = cost
+            }
+          }
+          const name = to === 0 ? 'Lose' : person(choice[to === 1 ? 2 : 3])
+          return best
+            ? choose(splitKey(best), name, current ? 'selected' : 'soft')
+            : '<button disabled>' + name + '</button>'
+        })
+        .join('')
+      return '<div class="assignment">' + token(t, tokenId) + '<div class="routes">' + opts + '</div></div>'
+    })
+    .join('')
+  const amount = gain(t, s, choice)
+  const commitLabel = 'Pass to ' + person(choice[2]) + ' &amp; ' + person(choice[3]) + ' · +' + amount
+  return {
+    title: person(choice[1]) + '’s estate',
+    content:
+      '<div class="split-head"><div class="plans">' +
+      plans +
+      '</div>' +
+      row(tag('Unclaimed'), token(t, estate.traits[choice[4]]!), hint(s.unclaimed.length + 1 + ' / 10')) +
+      '</div>' +
+      (s.unclaimed.length === 9 ? '<p class="loss">This would lose the house.</p>' : '') +
+      hint(
+        'Choose a destination per trait. If necessary another trait swaps so each heir receives a share.'
+      ) +
+      edit +
+      row(
+        choose(splitKey(choices[(index + choices.length - 1) % choices.length]!), '‹ Prev'),
+        hint(index + 1 + ' of ' + choices.length),
+        choose(splitKey(choices[(index + 1) % choices.length]!), 'Next ›')
+      ) +
+      '<div class="confirm">' +
+      commit(moves, choice, commitLabel) +
+      '</div>',
+  }
+}
+export function scene(t: Table, s: State, moves: Move[], selection: string): Scene {
+  const forced = dying(s)
+  const [action, x, y] = selection.split(':')
+  const id = action === 'waiting' ? Number(x) : (forced?.id ?? (x === undefined ? undefined : Number(x)))
+  const donor = s.house.find((f) => f.id === id)
+  const relevant = moves.filter((m) => m[1] === id || (m[0] === 'marry' && m[2] === id))
+  function arrival(id: number) {
+    const c = t.deck[id]!
+    return member(t, { id, uses: c.value, traits: [2 * id, 2 * id + 1], acted: false }, false)
+  }
+  const living = s.house
+    .map((f) => {
+      const html = member(t, f, f === s.house[0])
+      const gift = relevant.find((m) => m[0] === 'whole' && m[2] === f.id)
+      const cls = 'person ' + (f === donor ? 'chosen ' : '') + (!f.uses ? 'dying ' : '')
+      if (gift)
+        return commit(
+          moves,
+          gift,
+          html + '<em>Inherit all · +' + gain(t, s, gift) + '</em>',
+          cls + ' eligible'
         )
-        if (give) return caption + give
-      }
-    }
-    if (first[0] === 'marry') {
-      const swap = menu.branch(
-        list,
-        'Which trait does ' + person(first[1]) + ' give?',
-        (m) => m[3]!,
-        (id) => token(t, id)
-      )
-      if (swap) return caption + swap
+      if ((forced && forced !== f) || s.preview) return '<div class="' + cls + '">' + html + '</div>'
+      return choose(f === donor ? '' : 'person:' + f.id, html, cls)
+    })
+    .join('')
+  const upcoming = s.preview
+    ? s.cradle
+        .slice(0, s.preview)
+        .map((fid, i) => commit(moves, moves[i]!, arrival(fid) + '<em>Bring forward</em>', 'person eligible'))
+        .join('')
+    : s.cradle
+        .slice(0, 2)
+        .map((id) => choose('waiting:' + id, arrival(id), 'person'))
+        .join('')
+  const house =
+    '<div class="tree-top">' +
+    tag('Household · ' + s.house.length + ' of 5') +
+    '<h2>' +
+    (s.preview
+      ? 'Choose the next arrival'
+      : forced
+        ? person(forced.id) + ' must pass'
+        : 'Line of succession') +
+    '</h2></div>' +
+    '<div class="canopy">' +
+    living +
+    '</div>'
+  const cradle = zone(
+    s.preview ? 'Choose from the cradle' : 'Cradle',
+    '<div class="canopy">' + upcoming + '</div>',
+    hint(s.cradle.length + ' waiting')
+  )
+  const lineage = zone('Family record', family(t, s), hint(s.finished.length + ' estates'))
+  const lost = s.unclaimed.length
+    ? zone('Unclaimed', tokens(t, s.unclaimed, true), hint(s.unclaimed.length + ' of 10'))
+    : ''
+  const body =
+    '<div class="household"><div>' +
+    (s.preview ? cradle + house : house + cradle) +
+    '</div><div>' +
+    lineage +
+    lost +
+    '</div></div>'
+  if (!moves.length || s.preview) return { body }
+  if (action === 'divide') return { body, sheet: panel(t, s, moves, selection) }
+  if (action === 'waiting') {
+    const card = t.deck[id!]!
+    return {
+      body,
+      dock:
+        row('<b>' + person(id!) + '</b>', choose('', 'Close', 'link-btn')) +
+        hint(
+          printed(t, id! * 2 + card.carrier)
+            .map((p) => p + ' · ' + effects[p])
+            .join(' ') || 'No inscription.'
+        ),
     }
   }
-  return caption + list.map((m) => menu.move(m, explain(t, s, m))).join('')
-}
-export function controls(t: Table, s: State, menu: Menu, narrowed: boolean) {
-  if (s.preview)
-    return (
-      intro('Arrange the cradle', 'Choose one to come first. The others stay in order.') +
-      menu.choices.map((m) => menu.move(m, arrival(t, s.cradle[m[1]!]!))).join('')
-    )
-  if (narrowed) return refine(t, s, menu)
-  const forced = dying(s),
-    eldest = s.house[0]
-  const button = (op: keyof typeof actions) =>
-    menu.group(menu.list(op), actions[op], op === 'whole' || op === 'split' ? 'primary' : 'soft')
-  const estate = button('whole') + button('split') + button('unclaimed')
-  const more =
-    button('look') +
-    button('marry') +
-    button('gift') +
-    button('recover') +
-    button('foster') +
-    button('endow') +
-    button('renounce')
-  const text = forced
-    ? 'Resolve this estate before continuing.'
-    : eldest?.uses === 1
-      ? person(eldest.id) + ' must pass when this turn ends.'
-      : 'Pass traits to an heir who lacks them. Earn 1 per trait passed.'
-  const end = menu.list('end')[0]
-  return (
-    intro(forced ? person(forced.id) + ' must pass' : 'Tend the house', text) +
-    (estate
-      ? tag(forced ? 'Settle the estate' : 'One voluntary bequest') +
-        '<div class="choices">' +
-        estate +
-        '</div>'
-      : '') +
-    (more ? '<div class="choices">' + more + '</div>' : '') +
-    (end ? menu.move(end, explain(t, s, end), 'secondary') : '')
+  const end = moves.find((m) => m[0] === 'end')
+  const endButton = end ? commit(moves, end, explain(t, s, end), 'secondary') : ''
+  if (!donor) return { body, dock: row(hint('Tap a figure to pass an estate or spend a use.'), endButton) }
+  const caption = row(
+    '<b>' + person(donor.id) + ' · ' + donor.uses + ' left</b>',
+    forced ? hint('Estate due') : choose('', 'Close', 'link-btn')
   )
+  const inherited = donor.traits.flatMap((i) => printed(t, i).map((p) => '<b>' + p + '</b> · ' + effects[p]))
+  const text = hint([...new Set(inherited)].join(' '))
+  const byPair = new Map<string, Split>()
+  for (const m of relevant)
+    if (m[0] === 'split') {
+      const k = m[2] + '-' + m[3]
+      if (!byPair.has(k)) byPair.set(k, m)
+    }
+  const pairs = Array.from(byPair.values(), (m) =>
+    choose(splitKey(m), 'Divide ' + person(m[1]) + ' → ' + person(m[2]) + ' &amp; ' + person(m[3]), 'primary')
+  )
+  const extra = relevant.filter((m) => !['whole', 'split', 'end', 'choose'].includes(m[0]))
+  if (action === 'act') {
+    const list = extra.filter((m) => m[0] === y)
+    return {
+      body,
+      sheet: {
+        title: person(donor.id) + ' · ' + y,
+        content: text + list.map((m) => commit(moves, m, explain(t, s, m), 'choice')).join(''),
+      },
+    }
+  }
+  const more = [...new Set(extra.map((m) => m[0]))].map((op) => {
+    const list = extra.filter((m) => m[0] === op)
+    if (list.length === 1)
+      return commit(moves, list[0]!, explain(t, s, list[0]!), op === 'unclaimed' ? 'warn' : 'soft')
+    return choose(
+      'act:' + donor.id + ':' + op,
+      (op === 'recover' ? 'Reclaim' : op[0]!.toUpperCase() + op.slice(1)) + ' · ' + list.length
+    )
+  })
+  const take = relevant.some((m) => m[0] === 'whole')
+    ? hint('Tap a highlighted heir to receive all of ' + person(donor.id) + '’s traits.')
+    : ''
+  return {
+    body,
+    dock:
+      caption +
+      take +
+      '<div class="options">' +
+      pairs.concat(more).join('') +
+      '</div>' +
+      text +
+      (donor === forced ? '' : endButton),
+  }
 }

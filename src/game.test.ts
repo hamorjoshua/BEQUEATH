@@ -1,8 +1,8 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { dying, figure, initial, legal, outcome, play } from './game.ts'
+import { distribution, dying, figure, initial, legal, outcome, play } from './game.ts'
 import { ability } from './cards.ts'
-import { tableFor, blank, guideFor, replay } from './session.ts'
+import { canUndo, tableFor, blank, guideFor, replay } from './session.ts'
 
 test('the first split leaves a forced whole bequest when Briar ages', () => {
   const t = tableFor(blank())
@@ -61,4 +61,35 @@ test('the tenth unclaimed trait defeats a simultaneous win', () => {
   s.unclaimed = Array.from({ length: 10 }, (_, i) => i)
   s.renown = t.target
   assert.equal(outcome(t, s), 'lost')
+})
+
+test('both previews match the exact inherited traits and unclaimed token in the family record', () => {
+  const t = { ...tableFor(blank()), live: true }
+  const path = guideFor(blank())
+  const states = replay(t, path.slice(0, 7))
+  const before = states[4]!,
+    after = states[5]!
+  const parts = distribution(before, path[4]!)
+  assert.deepEqual(
+    parts.map((p) => p.to),
+    [1, 3, null]
+  )
+  assert.deepEqual(after.lineage.slice(-3), parts)
+  assert.ok(parts.every((p) => p.from === 4 && p.turn === before.turn))
+  for (const p of parts) {
+    const target = p.to === null ? after.unclaimed : figure(after, p.to).traits
+    assert.ok(p.traits.length > 0 && p.traits.every((id) => target.includes(id)))
+  }
+  assert.deepEqual(parts.flatMap((p) => p.traits).sort(), [...figure(before, 4).traits].sort())
+  assert.deepEqual(states[7]!.lineage.slice(0, -1), after.lineage)
+  assert.ok(canUndo(t, states.slice(0, 2)))
+  assert.ok(!canUndo(t, states.slice(0, 3)))
+})
+test('multiple clauses on the same token follow it to the next generation', () => {
+  const t = { ...tableFor(blank()), live: true }
+  t.deck[0]!.power = 'Gift'
+  t.deck[0]!.extra = ['Keepsake']
+  const start = replay(t, guideFor(blank()).slice(0, 3)).at(-1)!
+  assert.equal(start.renown, 8)
+  assert.ok(legal(t, start).some((m) => m[0] === 'gift' && m[1] === 4))
 })
